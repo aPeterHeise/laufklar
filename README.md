@@ -4,7 +4,7 @@ Native Android-App für Outdoor-Läufe und Laufband, mit direktem Bluetooth-Live
 
 ## Installieren
 
-Die installierbare APK und ihre SHA-256-Prüfsumme findest du im [GitHub-Release v0.1.8](https://github.com/aPeterHeise/laufklar/releases/tag/v0.1.8). Die lokale persönliche Vorschau liegt unter `dist/laufklar-preview.apk`. Auf das Android-Telefon übertragen, dort öffnen und die Installation aus der verwendeten Datei-App erlauben. Android 14 oder neuer wird benötigt. Die APK ist für persönliches Sideloading signiert, keine Play-Store-Veröffentlichung. Bei Updates über die bestehende App installieren, nicht vorher deinstallieren: Deinstallation entfernt den lokalen Verlauf.
+Die installierbare APK und ihre SHA-256-Prüfsumme findest du im [GitHub-Release v0.1.9](https://github.com/aPeterHeise/laufklar/releases/tag/v0.1.9). Die lokale persönliche Vorschau liegt unter `dist/laufklar-preview.apk`. Auf das Android-Telefon übertragen, dort öffnen und die Installation aus der verwendeten Datei-App erlauben. Android 14 oder neuer wird benötigt. Die APK ist für persönliches Sideloading signiert, keine Play-Store-Veröffentlichung. Bei Updates über die bestehende App installieren, nicht vorher deinstallieren: Deinstallation entfernt den lokalen Verlauf.
 
 1. In **Google Health → Verbindungen → Fitbit Air → Herzfrequenz teilen → Starten** die Übertragung aktivieren.
 2. In Laufklar **Pulssensor verbinden**, Bluetooth-Freigaben erteilen, das Air auswählen und gegebenenfalls die Android-Pairingabfrage bestätigen. Warten, bis Live-Puls erscheint.
@@ -99,6 +99,6 @@ JDK 17, Android SDK Plattform 36, Build Tools 35.0.0. `ANDROID_HOME` setzen oder
 ./gradlew assembleDebug testDebugUnitTest lintDebug connectedDebugAndroidTest assembleRelease
 ```
 
-Gradle 8.11.1 (Wrapper mit SHA-256), Android Gradle Plugin 8.9.2, Kotlin 2.1.20, Compose BOM 2025.04.01, Health Connect 1.1.0, osmdroid 6.1.20. `compileSdk`/`targetSdk` 36, `minSdk` 34. Die gepinnten Versionen sind reproduzierbar, nicht sämtlich die jeweils neuesten Versionen. Der persönliche Release-Build ist bewusst mit dem lokalen Debug-Schlüssel signiert. Für eine Play-Veröffentlichung sind ein dauerhaft gesicherter Release-Schlüssel, passende Health-/Foreground-Service-Erklärungen und weitere Geräteprüfungen erforderlich.
+Gradle 9.9.3 (Wrapper mit SHA-256), Android Gradle Plugin 9.5.3, Kotlin 2.4.21 und Compose BOM 2026.11.01. Für den Build werden JDK 17 und Android SDK 37.1 benötigt. `targetSdk` ist 36, `minSdk` ist 34. Der persönliche Release-Build ist mit dem lokalen Debug-Schlüssel signiert. Für eine Play-Veröffentlichung sind ein dauerhaft gesicherter Release-Schlüssel, passende Health-/Foreground-Service-Erklärungen und weitere Geräteprüfungen erforderlich.
 
 Siehe `VALIDATION.md` für tatsächlich ausgeführte Prüfungen und `RESEARCH.md` für Forschung und Grenzen. Verbindung mit dem echten Fitbit Air, empfangener Live-Puls und hörbare deutsche Testansage wurden am Pixel bestätigt. GPS-Qualität unter Bewegung, längere Bluetooth-Verbindungen, Kopfhörer mit Musik und Akkulaufzeit bleiben praktische Laufprüfungen.
