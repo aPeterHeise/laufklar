@@ -65,12 +65,41 @@ class TreadmillCoachingTest {
         val plan = MissionPlanner.create(profile, emptyList(), RunMode.TREADMILL, Readiness.READY,
             Workout.EASY, null, false, start)
         fun cue(run: Run) = TreadmillGuidance(plan, profile).cue(run, Metrics.freshHr(run.pulses, start + 700_000),
-            lastInfo = 0.0, canIncrease = true).orEmpty()
+            lastInfo = 0.0, canIncrease = true)?.text.orEmpty()
         val run = at(full, 700)
         assertTrue(cue(run).contains("Schritt schneller"))
         assertFalse(cue(run.copy(pulses = emptyList())).contains("Schritt schneller"))
         assertFalse(cue(run.copy(readiness = Readiness.TIRED.name)).contains("Schritt schneller"))
         assertTrue(cue(at(trace(hr = 150, grade = 4.0), 700)).contains("Steigung oder Tempo heraus"))
+    }
+
+    @Test fun queuedSpeedUpCueExpiresWhenPulseRisesEvenIfItStaysFresh() {
+        val run = at(trace(hr = 100), 700)
+        val plan = MissionPlanner.create(profile, emptyList(), RunMode.TREADMILL, Readiness.READY,
+            Workout.EASY, null, false, start)
+        val cue = TreadmillGuidance(plan, profile).cue(run, 100, lastInfo = 0.0, canIncrease = true)!!
+        assertNotNull(cue.speedUpBelow)
+        val event = CoachEvent(run.activeSeconds, CueKind.GUIDANCE, cue.text, cue.speedUpBelow)
+        var state = LiveSpeechState(run, false, false, false, 9.0, 0.0, 100, true)
+        var now = 700_000L
+        val scheduler = LiveAudioScheduler(now = { now }, state = { state })
+        scheduler.coach(event, null)
+        val waitingForFocus = scheduler.next()!!
+        assertEquals(cue.text, waitingForFocus.text)
+        scheduler.retry(waitingForFocus)
+        now += 1_000
+        state = state.copy(pulse = cue.speedUpBelow!! + 1)
+        assertNull(scheduler.next())
+        assertEquals(event, Codec.run(Codec.run(run.copy(coachEvents = listOf(event)))).coachEvents.single())
+    }
+
+    @Test fun treadmillPreviewIgnoresTheOutdoorStridesSetting() {
+        val history = listOf(4, 8, 12).map { trace(start - it * AdaptiveTrainer.DAY).copy(rpe = 3) }
+        val planning = WorkoutPlanning(profile.copy(intensityReady = true), history,
+            RunMode.TREADMILL, Readiness.READY, start)
+        val preview = planning.preview(Workout.INTERVALS, 23, openPath = true)
+        assertEquals(listOf(MissionId.M07), preview.missions)
+        assertEquals(preview, planning.confirmStart(Workout.INTERVALS, 23, false, preview.tempoConfirmation))
     }
 
     @Test fun gradeWeightsEffortAndComparisonRequiresRecordedMatchingGrades() {
@@ -83,6 +112,8 @@ class TreadmillCoachingTest {
         val comparison = ComparisonEngine.evaluate(hill, listOf(previous)).result!!
         assertEquals(ComparisonKind.FASTER_AT_SIMILAR_PULSE, comparison.kind)
         assertNull(ComparisonEngine.evaluate(flat, listOf(previous)).result)
+        assertNull(ComparisonEngine.latestCompleted(listOf(previous, flat)).result)
+        assertEquals(previous.id, ComparisonEngine.latestCompleted(listOf(previous, hill)).result?.referenceId)
         assertNull(ComparisonEngine.evaluate(trace(grade = null), listOf(previous)).result)
         assertEquals(hill, Codec.run(Codec.run(hill)))
         assertEquals(comparison, CoachingCodec.comparison(CoachingCodec.comparison(comparison)))

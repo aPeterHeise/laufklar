@@ -43,9 +43,9 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
             coachOutcome = attempts.lastOrNull { it.state.terminal }?.result.orEmpty())
     }
 
-    private fun emit(run: Run, kind: CueKind, message: String): CoachEvent {
+    private fun emit(run: Run, kind: CueKind, message: String, speedUpBelow: Int? = null): CoachEvent {
         lastInfo = run.activeSeconds
-        return CoachEvent(run.activeSeconds, kind, message).also { events += it }
+        return CoachEvent(run.activeSeconds, kind, message, speedUpBelow).also { events += it }
     }
 
     fun skip(run: Run): CoachEvent? {
@@ -187,7 +187,7 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
         }
         if (treadmill && runner.current == null && !resumed && !effort.active && !driftEpisode) {
             belt.cue(run, hr, lastInfo, canIncrease = !plan.intense && t >= effort.settlingUntil)?.let {
-                return emit(run, CueKind.GUIDANCE, if (distance.isEmpty()) it else "$distance $it")
+                return emit(run, CueKind.GUIDANCE, if (distance.isEmpty()) it.text else "$distance ${it.text}", it.speedUpBelow)
             }
         }
         if (distance.isEmpty()) return null

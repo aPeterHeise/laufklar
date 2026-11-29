@@ -25,6 +25,7 @@ object Live {
     val autoPaused=MutableStateFlow(false)
     val cooldownSeconds=MutableStateFlow<Int?>(null)
     val message=MutableStateFlow("Bereit für deinen nächsten Lauf")
+    val startError=MutableStateFlow<String?>(null)
     val gps=MutableStateFlow("GPS bereit")
     val bpm=MutableStateFlow<Pair<Int,Long>?>(null)
     val beltSpeed=MutableStateFlow(0.0)
@@ -39,14 +40,18 @@ object Live {
         sensorOwnership=SensorOwnership(connect={sensor.connect(it)},release={sensor.close()})
     }
 }
-class AudioCoach(context:android.content.Context) {
+class AudioCoach private constructor(
+    context: android.content.Context, private val pending: LiveAudioScheduler
+) {
+    constructor(context: android.content.Context) : this(context, LiveAudioScheduler(SystemClock::elapsedRealtime))
+    internal constructor(context: android.content.Context, state: () -> LiveSpeechState?) :
+        this(context, LiveAudioScheduler(SystemClock::elapsedRealtime, state))
     private val manager=context.getSystemService(AudioManager::class.java)
     private val attributes=AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
     private val focus=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attributes).setOnAudioFocusChangeListener{}.build()
     private var ready=false
     private var initializationFailed = false
     private val handler=Handler(Looper.getMainLooper())
-    private val pending=SpeechQueue()
     private var activeId:String?=null
     private var activeCue:SpeechCue?=null
     private var sequence=0L
@@ -76,15 +81,15 @@ class AudioCoach(context:android.content.Context) {
     }
     fun speak(text: String) = enqueue(SpeechCue(text))
 
-    fun enqueue(cue: SpeechCue, next: Boolean = false, interrupt: Boolean = false) {
+    internal fun coach(event: CoachEvent) {
+        if (closed || initializationFailed) return
+        if (pending.coach(event, activeCue?.key ?: activeId)) cancelActive()
+        playNext()
+    }
+
+    private fun enqueue(cue: SpeechCue) {
         if (closed || initializationFailed) { cue.onComplete?.invoke(false); return }
-        if (interrupt && activeCue?.key != "effort") {
-            activeCue?.onComplete?.invoke(false)
-            activeId = null
-            activeCue = null
-            tts?.stop()
-        }
-        pending.add(cue, next)
+        pending.enqueue(cue)
         playNext()
     }
 
@@ -93,28 +98,33 @@ class AudioCoach(context:android.content.Context) {
         enqueue(SpeechCue(text, key = "summary", onComplete = { done.complete(it) }))
         return withTimeoutOrNull(45_000) { done.await() } ?: false
     }
-    fun movementStatus(text:String,paused:Boolean){
-        if(closed)return
-        removeMovementStatus()
-        val runId=Live.run.value?.id?:return
-        pending.add(SpeechCue(text,key="movement",validUntil=SystemClock.elapsedRealtime()+5_000,relevant={
-            Live.run.value?.let{it.id==runId&&it.ended==null}==true&&!Live.reviewing.value&&
-                if(paused)Live.paused.value&&Live.autoPaused.value else !Live.paused.value
-        }),next=true)
+
+    fun movementStatus(text: String, paused: Boolean) {
+        if (closed || initializationFailed) return
+        pending.movement(text, paused)
+        if (activeCue?.key == "movement") cancelActive()
         playNext()
     }
-    private fun removeMovementStatus(){
-        pending.remove("movement")
-        // Only obsolete status speech is cancelled; ordinary coach cues stay queued.
-        if(activeCue?.key=="movement"){activeId=null;activeCue=null;tts?.stop()}
+
+    fun clearMovementStatus() {
+        pending.clearMovement()
+        if (activeCue?.key == "movement") cancelActive()
+        playNext()
     }
-    fun clearMovementStatus(){removeMovementStatus();playNext()}
+
+    private fun cancelActive() {
+        activeCue?.onComplete?.invoke(false)
+        activeId = null
+        activeCue = null
+        tts?.stop()
+    }
+
     private fun playNext(){
         if(!ready||closed||activeId!=null)return
-        val cue=pending.poll(SystemClock.elapsedRealtime())?:run{releaseFocus();return}
+        val cue=pending.next()?:run{releaseFocus();return}
         if(!hasFocus){
             hasFocus=manager.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-            if(!hasFocus){pending.add(cue,next=true);handler.removeCallbacks(retry);handler.postDelayed(retry,1000);return}
+            if(!hasFocus){pending.retry(cue);handler.removeCallbacks(retry);handler.postDelayed(retry,1000);return}
         }
         val text=cue.text.replace(Regex("(\\d{1,2}):(\\d{2})")){"${it.groupValues[1]} Minuten ${it.groupValues[2]} Sekunden pro Kilometer"}
         val id="coach-${++sequence}";activeId=id;activeCue=cue
@@ -132,7 +142,7 @@ class AudioCoach(context:android.content.Context) {
         }
     }
     private fun releaseFocus(){if(hasFocus){manager.abandonAudioFocusRequest(focus);hasFocus=false}}
-    fun stop(){pending.clear();activeId=null;activeCue?.onComplete?.invoke(false);activeCue=null;handler.removeCallbacks(retry);tts?.stop();releaseFocus()}
+    fun stop(){pending.clear();cancelActive();handler.removeCallbacks(retry);releaseFocus()}
     fun close(){closed=true;stop();tts?.shutdown()}
 }
 class RunService:Service(),LocationListener {
@@ -144,6 +154,7 @@ class RunService:Service(),LocationListener {
         const val STOP_SUMMARY = "stop_summary"
         const val CONFIRMED_MINUTES = "confirmed_minutes"
         const val OPEN_PATH = "open_path"
+        const val TEMPO_CONFIRMATION = "tempo_confirmation"
         const val STOP_COOLDOWN="stop_cooldown"
         const val FINISH_METERS="finish_meters"
         const val CHANNEL="running_status"
@@ -175,7 +186,7 @@ class RunService:Service(),LocationListener {
     private var finishing=false
     private var stopCooldown=false
     override fun onBind(intent:Intent?)=null
-    override fun onCreate(){super.onCreate();instance=this;locations=getSystemService(LocationManager::class.java);audio=AudioCoach(this)
+    override fun onCreate(){super.onCreate();instance=this;locations=getSystemService(LocationManager::class.java);audio=AudioCoach(this, ::speechState)
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL,"Aktive Laufaufzeichnung",NotificationManager.IMPORTANCE_DEFAULT).apply{
             description="Statussymbol während eines aktiven oder pausierten Laufs"
             setSound(null,null);enableVibration(false);setShowBadge(false)
@@ -222,35 +233,27 @@ class RunService:Service(),LocationListener {
         if (profileWatcher == null) profileWatcher = scope.launch {
             repo().profile.collect { if (!it.audio) audio.stop() }
         }
-        var workout=Workout.valueOf(intent.getStringExtra("workout")?:Workout.EASY.name)
+        val workout=Workout.valueOf(intent.getStringExtra("workout")?:Workout.EASY.name)
         val readiness=runCatching { Readiness.valueOf(intent.getStringExtra("readiness")?:"READY") }.getOrDefault(Readiness.READY)
-        val plan=AdaptiveTrainer.plan(profile,repo().runs.value,mode,readiness)
-        if(workout !in plan.available())workout=Workout.EASY
         startTick=SystemClock.elapsedRealtime();lastTick=startTick;startWall=System.currentTimeMillis();lastCheckpoint=0
+        val history = repo().runs.value
+        val planning = WorkoutPlanning(profile, history, mode, readiness, startWall)
+        val session = planning.confirmStart(workout, intent.getIntExtra(CONFIRMED_MINUTES, 0),
+            intent.getBooleanExtra(OPEN_PATH, false), intent.getStringExtra(TEMPO_CONFIRMATION))
+        if (session == null) {
+            Live.startError.value = "Der Trainingsvorschlag hat sich geändert. Bitte wähle die Einheit erneut."
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
         Live.sensor.rememberDevice(profile.sensorAddress,profile.sensorName)
         Live.sensorOwnership.device(profile.sensorAddress);Live.sensorOwnership.recording(true)
-        val confirmed = intent.getIntExtra(CONFIRMED_MINUTES, 0).takeIf { it in 21..120 }
-        val history = repo().runs.value
-        var session = MissionPlanner.create(profile, history, mode, readiness, workout, confirmed,
-            intent.getBooleanExtra(OPEN_PATH, false), startWall)
-        if (workout == Workout.INTERVALS && !session.intense) {
-            workout = Workout.EASY
-            session = MissionPlanner.create(profile, history, mode, readiness, workout, null, false, startWall)
-        }
         coach = SessionCoach(session, history, profile)
-        val phases = buildList {
-            add(Phase("Ankommen", session.warmup))
-            if (session.intense) {
-                session.missions.first().phases(session.extraRepetitions).forEach { phase ->
-                    add(Phase(if (phase.fast) "Tempo" else "Locker", phase.seconds, phase.fast))
-                }
-            }
-            add(Phase(if (session.intense) "Auslaufen" else "Deine Runde", 0))
-        }
+        val plan = planning.day
         Live.run.value = Run(
             started = startWall, mode = mode, workout = workout, zoneBounds = profile.bounds,
             estimatedZones = session.source != TargetSource.USER_CALIBRATED_THRESHOLD,
-            phases = phases, targetPace = session.tempoPace ?: session.quietPace ?: plan.targetPace,
+            phases = session.recordingPhases(), targetPace = session.tempoPace ?: session.quietPace ?: plan.targetPace,
             coachReason = session.title, readiness = readiness.name, openEnded = true,
             plannedSeconds = session.seconds ?: if (workout == Workout.LONG) plan.longMinutes * 60 else null,
             sessionPlan = session
@@ -300,39 +303,14 @@ class RunService:Service(),LocationListener {
     }
     private fun announce(event: CoachEvent) {
         Live.message.value = event.text
-        if (!repo().profile.value.audio) return
-        val run = Live.run.value ?: return
-        val state = run.missionAttempts.lastOrNull()
-        val urgent = event.kind == CueKind.EFFORT
-        val skipping = event.kind == CueKind.SKIP
-        val beltCue = event.kind == CueKind.GUIDANCE && run.mode == RunMode.TREADMILL
-        val speed = Live.beltSpeed.value
-        val grade = Live.beltGrade.value
-        val hadPulse = Metrics.freshHr(run.pulses, wall()) != null
-        val priority = urgent || skipping || event.kind == CueKind.PHASE || event.kind == CueKind.TASK
-        val key = when {
-            urgent -> "effort"
-            event.kind == CueKind.DISTANCE || event.kind == CueKind.PROGRESS -> "distance"
-            event.kind == CueKind.PHASE -> "phase"
-            event.kind == CueKind.GUIDANCE -> "guidance"
-            skipping -> "skip"
-            else -> null
-        }
-        val lifetime = when {
-            event.kind == CueKind.PHASE || state?.let { it.id.intense && !it.state.terminal } == true -> 5_000L
-            priority -> 12_000L
-            else -> 20_000L
-        }
-        audio.enqueue(SpeechCue(event.text, key, SystemClock.elapsedRealtime() + lifetime,
-            relevant = {
-                val live = Live.run.value
-                val latest = live?.missionAttempts?.lastOrNull()
-                val samePhase = state?.startedAt == latest?.startedAt && state?.phase == latest?.phase && state?.state == latest?.state
-                val relevantBeltCue = !beltCue || speed == Live.beltSpeed.value && grade == Live.beltGrade.value &&
-                    (live?.let { Metrics.freshHr(it.pulses, wall()) != null } == hadPulse)
-                live?.id == run.id && live.ended == null && !Live.paused.value &&
-                    repo().profile.value.audio && (urgent || samePhase && relevantBeltCue)
-            }), next = priority, interrupt = urgent || skipping)
+        audio.coach(event)
+    }
+
+    private fun speechState(): LiveSpeechState? {
+        val run = Live.run.value ?: return null
+        val bpm = Metrics.freshHr(run.pulses, wall())
+        return LiveSpeechState(run, Live.paused.value, Live.autoPaused.value, Live.reviewing.value,
+            Live.beltSpeed.value, Live.beltGrade.value, bpm, repo().profile.value.audio)
     }
 
     private fun activeAtReception(run: Run): Double =
@@ -495,21 +473,24 @@ class RunService:Service(),LocationListener {
             Live.message.value="Bitte eine Laufbanddistanz zwischen 0,01 und 200 km eingeben.";return
         }
         tick();finishing=true;Live.saving.value=true;timer?.cancel();locations.removeUpdates(this);audio.stop();autoPause.reset()
-        val old=if(Live.run.value!!.ended==null)coach.finish(Live.run.value!!)else Live.run.value!!;val end=(old.ended?:reviewEnd?:wall()).coerceAtLeast(old.started+1)
-        val rest=repo().profile.value.restingHr
-        val currentBpm=Live.bpm.value?.takeIf{SystemClock.elapsedRealtime()-it.second in 0..5_000}?.first
-        val cooldown=old.cooldown?:if(!discard&&old.ended==null&&currentBpm!=null&&(rest==null||currentBpm>rest))Cooldown(wall(),currentBpm,rest)else null
-        val run=old.copy(ended=end,correctedMeters=correctedMeters?:old.correctedMeters,cooldown=cooldown,
-            exportStatus=if(old.ended==null&&repo().profile.value.healthExport)"Ausstehend: Automatische Übergabe nach dem Cooldown"else old.exportStatus,
-            pauses=if(old.ended!=null)old.pauses else old.pauses+listOfNotNull(pauseWall?.takeIf{it<end}?.let{PauseSpan(it,end)}))
+        val recording = Live.run.value!!
+        val settings = repo().profile.value
+        val now = wall()
+        val currentBpm = Live.bpm.value?.takeIf { SystemClock.elapsedRealtime() - it.second in 0..5_000 }?.first
+        val run = if (discard) recording else RunCompletion.finishRecording(
+            if (recording.ended == null) coach.finish(recording) else recording,
+            reviewEnd ?: now, pauseWall, now, correctedMeters, currentBpm, settings.restingHr, settings.healthExport
+        )
         Live.run.value=run;Live.paused.value=true;Live.autoPaused.value=false;Live.reviewing.value=false;stopCooldown=false
-        if(discard||cooldown?.state!=CooldownState.MEASURING)Live.sensorOwnership.recording(false)
+        if(discard||run.cooldown?.state!=CooldownState.MEASURING)Live.sensorOwnership.recording(false)
         scope.launch{
             try{
                 timer?.join();checkpointJob?.cancelAndJoin()
                 if(discard){repo().discardCheckpoint(run.id);repo().delete(run)}else{
-                    // Persist the completed run immediately; recovery samples never extend its time or distance.
-                    repo().save(run,true)
+                    val staged = repo().stageCompletion(run, clearCheckpoint = true)
+                    // The sensor can append samples while the first vault write is in flight.
+                    if (staged !== run) Live.run.value = staged
+                    val cooldown = staged.cooldown
                     if(cooldown?.state==CooldownState.MEASURING){
                         Live.saving.value=false
                         Live.message.value="Lauf gespeichert. Dein Puls wird noch 60 Sekunden für den Cooldown gemessen."
@@ -518,25 +499,17 @@ class RunService:Service(),LocationListener {
                         while(!stopCooldown&&wall()-cooldown.started<Cooldown.DURATION_MS){
                             val remaining=((Cooldown.DURATION_MS-(wall()-cooldown.started)+999)/1000).toInt().coerceIn(0,60)
                             if(Live.cooldownSeconds.value!=remaining){Live.cooldownSeconds.value=remaining;getSystemService(NotificationManager::class.java).notify(71,notification())}
-                            if(wall()-lastSaved>=5_000){repo().save(Live.run.value!!);lastSaved=wall()}
+                            if(wall()-lastSaved>=5_000){repo().stageCompletion(Live.run.value!!);lastSaved=wall()}
                             delay(250)
                         }
-                        val latest=Live.run.value!!
-                        val complete=wall()-cooldown.started>=Cooldown.DURATION_MS
-                        Live.run.value=latest.copy(cooldown=latest.cooldown!!.copy(
-                            ended=if(complete)cooldown.started+Cooldown.DURATION_MS else wall(),
-                            state=if(complete)CooldownState.COMPLETE else CooldownState.INTERRUPTED),revision=latest.revision+1)
+                        Live.run.value = RunCompletion.endCooldown(Live.run.value!!, wall())
                     }
                     Live.cooldownSeconds.value=null;Live.saving.value=true;Live.sensorOwnership.recording(false)
-                    val saved = Live.run.value!!
-                    val history = repo().runs.value
-                    val summary = withContext(Dispatchers.Default) { SummaryBuilder.build(saved, history) }
-                    val wantsAudio = repo().profile.value.audio
-                    val completed = saved.copy(summary = summary.copy(
-                        speech = if (wantsAudio) SummarySpeech.ATTEMPTED else SummarySpeech.AVAILABLE))
-                    repo().save(completed, true)
+                    val completion = repo().finishCompletion(Live.run.value!!, repo().profile.value.audio)
+                    val completed = completion.run
+                    val summary = completion.automaticSpeech
                     if (repo().profile.value.healthExport) {
-                        if (wantsAudio) {
+                        if (summary != null) {
                             repo().scope.launch { HealthExporter(applicationContext).export(completed) }
                         } else {
                             // Keep the established save/export transition when no speech is pending.
@@ -551,11 +524,11 @@ class RunService:Service(),LocationListener {
                     Live.beltGrade.value = null
                     Live.saving.value = false
                     Live.message.value = "Lauf gespeichert"
-                    if (wantsAudio) {
+                    if (summary != null) {
                         val repository = repo()
                         audio.stop()
                         finalAudio = scope.launch {
-                            val played = audio.speakUntilDone(summary.audio)
+                            val played = repository.profile.value.audio && audio.speakUntilDone(summary.audio)
                             if (played) runCatching { repository.markSummaryPlayed(completed.id, summary.id) }
                             ensureActive()
                             audio.stop()
@@ -573,9 +546,7 @@ class RunService:Service(),LocationListener {
                 stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()
             }catch(e:CancellationException){throw e}
             catch(e:Exception){
-                val latest=Live.run.value
-                if(latest?.cooldown?.state==CooldownState.MEASURING)Live.run.value=latest.copy(
-                    cooldown=latest.cooldown.copy(state=CooldownState.INTERRUPTED,ended=wall()),revision=latest.revision+1)
+                Live.run.value = Live.run.value?.let { RunCompletion.endCooldown(it, wall(), interrupted = true) }
                 finishing=false;Live.cooldownSeconds.value=null;Live.sensorOwnership.recording(false)
                 Live.message.value="Abschließen fehlgeschlagen. Die Aufzeichnung bleibt geöffnet; bitte erneut speichern."
                 getSystemService(NotificationManager::class.java).notify(71,notification())

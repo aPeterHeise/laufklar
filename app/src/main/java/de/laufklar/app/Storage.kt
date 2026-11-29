@@ -59,13 +59,8 @@ class Repository(context:Context) {
             try{
                 profile.value=vault.read("profile")?.let(Codec::profile)?:Profile()
                 val loaded=vault.names().filter{it.startsWith("run-")}.mapNotNull{name->
-                    try{vault.read(name)?.let(Codec::run)?.let { run ->
-                        val cooldown=run.cooldown
-                        if(cooldown?.state==CooldownState.MEASURING){
-                            val recovered=run.copy(cooldown=cooldown.copy(state=CooldownState.INTERRUPTED,ended=cooldown.pulses.lastOrNull()?.time?:cooldown.started),revision=run.revision+1)
-                            vault.write(name,Codec.run(recovered));recovered
-                        }else run
-                    }}catch(e:Exception){error.value="Ein Lauf konnte nicht gelesen werden. Originaldatei bleibt erhalten.";null}
+                    try{vault.read(name)?.let(Codec::run)}
+                    catch(e:Exception){error.value="Ein Lauf konnte nicht gelesen werden. Originaldatei bleibt erhalten.";null}
                 }.toMutableList()
                 vault.read("active")?.let{j->
                     val r=Codec.run(j).copy(ended=j.getLong("checkpoint"), recovered=true, note="Aufzeichnung unterbrochen. Bis zum letzten Sicherungspunkt gerettet.")
@@ -73,16 +68,9 @@ class Repository(context:Context) {
                     vault.delete("active")
                 }
                 runs.value=loaded.map { run ->
-                    if (run.ended == null || run.summary != null || run.sessionPlan == null) return@map run
-                    val interrupted = run.copy(missionAttempts = run.missionAttempts.map { attempt ->
-                        if (attempt.state.terminal) attempt else attempt.copy(
-                            state = if (attempt.startedAt == null) MissionState.ABORTED else MissionState.PARTIAL,
-                            endedAt = run.activeSeconds, endedMeters = run.meters,
-                            result = "Die Aufzeichnung endete vor der vollständigen Auswertung.")
-                    })
-                    val finished = interrupted.copy(summary = SummaryBuilder.build(interrupted, loaded))
-                    vault.write("run-${run.id}",Codec.run(finished))
-                    finished
+                    val recovered = RunCompletion.recover(run, loaded)
+                    if (recovered !== run) vault.write("run-${run.id}", Codec.run(recovered))
+                    recovered
                 }.sortedByDescending{it.started}
             }catch(e:Exception){error.value="Lokaler Speicher konnte nicht geöffnet werden. Bitte App-Daten nicht löschen."}
             ready.value=true
@@ -91,16 +79,60 @@ class Repository(context:Context) {
     suspend fun setProfile(p:Profile)=withContext(Dispatchers.IO){mutex.withLock{require(p.validate()==null);vault.write("profile",Codec.profile(p));profile.value=p}}
     suspend fun checkpoint(run:Run, now:Long)=withContext(Dispatchers.IO){mutex.withLock{vault.write("active",Codec.run(run).put("checkpoint",now))}}
     suspend fun save(run:Run, finish:Boolean=false)=withContext(Dispatchers.IO){mutex.withLock{
-        vault.write("run-${run.id}",Codec.run(run));if(finish)vault.delete("active")
-        runs.value=(runs.value.filterNot{it.id==run.id}+run).sortedByDescending{it.started}
+        writeRun(run)
+        if (finish) removeCheckpoint(run.id)
     }}
+    internal suspend fun stageCompletion(run: Run, clearCheckpoint: Boolean = false): Run =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val current = runs.value.find { it.id == run.id }
+                if (current != null && (current.summary != null || current.revision > run.revision)) {
+                    if (clearCheckpoint) removeCheckpoint(run.id)
+                    return@withLock current
+                }
+                writeRun(run)
+                if (clearCheckpoint) removeCheckpoint(run.id)
+                run
+            }
+        }
+
+    internal suspend fun finishCompletion(run: Run, wantsAudio: Boolean): CompletedRun =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val current = runs.value.find { it.id == run.id }
+                if (current?.summary != null) return@withLock CompletedRun(current, null)
+                val completed = RunCompletion.complete(run, runs.value, wantsAudio)
+                writeRun(completed.run)
+                completed
+            }
+        }
+
+    internal suspend fun editRun(runId: String, edits: RunEdits): Run? = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val current = runs.value.find { it.id == runId } ?: return@withLock null
+            if (current.ended == null || current.cooldown?.state == CooldownState.MEASURING) return@withLock null
+            RunCompletion.edit(current, edits, runs.value).also(::writeRun)
+        }
+    }
+
+    private fun writeRun(run: Run) {
+        vault.write("run-${run.id}", Codec.run(run))
+        publishRun(run)
+    }
+
+    private fun publishRun(run: Run) {
+        runs.value = (runs.value.filterNot { it.id == run.id } + run).sortedByDescending { it.started }
+    }
+
+    private fun removeCheckpoint(runId: String) {
+        if (vault.read("active")?.optString("id") == runId) vault.delete("active")
+    }
     suspend fun markSummaryPlayed(runId: String, summaryId: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
             val current = runs.value.find { it.id == runId } ?: return@withLock
             val summary = current.summary?.takeIf { it.id == summaryId } ?: return@withLock
             val updated = current.copy(summary = summary.copy(speech = SummarySpeech.PLAYED))
-            vault.write("run-$runId", Codec.run(updated))
-            runs.value = runs.value.map { if (it.id == runId) updated else it }
+            writeRun(updated)
         }
     }
     suspend fun delete(run:Run)=withContext(Dispatchers.IO){mutex.withLock{vault.delete("run-${run.id}");runs.value=runs.value.filterNot{it.id==run.id}}}
@@ -108,9 +140,9 @@ class Repository(context:Context) {
         val current=runs.value.find{it.id==id}?:return@withLock
         val updated=current.copy(exportStatus=if(current.revision==revision)status else "Änderungen noch nicht geteilt",
             exportedRevision=if(success)maxOf(current.exportedRevision,revision)else current.exportedRevision)
-        vault.write("run-$id",Codec.run(updated));runs.value=runs.value.map{if(it.id==id)updated else it}
+        writeRun(updated)
     }}
     suspend fun discardCheckpoint(runId:String)=withContext(Dispatchers.IO){mutex.withLock{
-        if(vault.read("active")?.optString("id")==runId)vault.delete("active")
+        removeCheckpoint(runId)
     }}
 }

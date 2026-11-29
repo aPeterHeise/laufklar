@@ -74,6 +74,7 @@ class CoachExperienceTest {
             compose.waitUntil(10_000){Live.cooldownSeconds.value!=null}
             val finished=Live.run.value!!
             assertNotNull(finished.ended);assertTrue(repo.runs.value.any{it.id==runId})
+            command(RunService.FINISH)
             compose.activityRule.scenario.recreate()
             compose.waitUntil(10_000){Live.cooldownSeconds.value!=null}
             compose.onNodeWithText("Dein Cooldown.").assertIsDisplayed()
@@ -90,6 +91,7 @@ class CoachExperienceTest {
             assertTrue(saved.cooldown.pulses.size>=50)
             assertEquals(saved,Codec.run(Codec.run(saved)))
             assertEquals(40,saved.summary?.cooldownDrop)
+            assertNotNull(saved.summary?.id)
             assertEquals(SummarySpeech.AVAILABLE,saved.summary?.speech)
             assertTrue(saved.summary!!.audio.contains("40 Schläge"))
             compose.onNodeWithText("Zusammenfassung anhören").performScrollTo().assertIsDisplayed()

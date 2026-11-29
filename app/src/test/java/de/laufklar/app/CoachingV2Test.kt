@@ -145,6 +145,60 @@ class CoachingV2Test {
         assertFalse(choose(Readiness.READY, 30, listOf(recentQuality) + history.drop(1)).intense)
     }
 
+    @Test fun tempoPreviewAndStartAgreeOnTheShortestMissionAndRequireTheSameConfirmation() {
+        val history = listOf(4, 8, 12).map { trace(start = origin - it * AdaptiveTrainer.DAY) }
+        val p = profile.copy(intensityReady = true)
+        val planning = WorkoutPlanning(p, history, RunMode.OUTDOOR, Readiness.READY, origin)
+        for (minutes in 21..22) {
+            val preview = planning.preview(Workout.INTERVALS, minutes, openPath = false)
+            assertFalse(preview.intense)
+            assertNull(preview.tempoConfirmation)
+            assertNull(planning.confirmStart(Workout.INTERVALS, minutes, false, null))
+        }
+        val preview = planning.preview(Workout.INTERVALS, 23, openPath = false)
+        assertEquals(listOf(MissionId.M07), preview.missions)
+        assertNotNull(preview.tempoConfirmation)
+        assertEquals(preview, planning.confirmStart(Workout.INTERVALS, 23, false, preview.tempoConfirmation))
+        assertNull(planning.confirmStart(Workout.INTERVALS, 24, false, preview.tempoConfirmation))
+        val tired = WorkoutPlanning(p, history, RunMode.OUTDOOR, Readiness.TIRED, origin)
+        assertNull(tired.confirmStart(Workout.INTERVALS, 23, false, preview.tempoConfirmation))
+    }
+
+    @Test fun interruptedCompletionKeepsRecordingMetricsAndDoesNotRepeatAutomaticSpeech() {
+        val recording = at(trace(), 900).copy(sessionPlan = plan(),
+            missionAttempts = listOf(MissionAttempt(MissionId.M01, MissionState.ACTIVE, startedAt = 600.0)))
+        val end = origin + 900_000
+        val staged = RunCompletion.finishRecording(recording, end, end - 5_000, end + 3_000,
+            correctedMeters = null, freshPulse = 150, restingHr = 60, exportEnabled = true)
+        assertEquals(recording.activeSeconds, staged.activeSeconds, 0.0)
+        assertEquals(recording.distance, staged.distance, 0.0)
+        assertEquals(listOf(PauseSpan(end - 5_000, end)), staged.pauses)
+        assertSame(staged, RunCompletion.finishRecording(staged, end + 20_000, null, end + 20_000,
+            correctedMeters = null, freshPulse = 150, restingHr = 60, exportEnabled = true))
+        val recovered = RunCompletion.recover(staged, emptyList())
+        assertEquals(CooldownState.INTERRUPTED, recovered.cooldown!!.state)
+        assertEquals(MissionState.PARTIAL, recovered.missionAttempts.single().state)
+        assertEquals(staged.ended, recovered.ended)
+        assertEquals(staged.revision + 1, recovered.revision)
+        assertEquals(SummarySpeech.AVAILABLE, recovered.summary?.speech)
+        assertSame(recovered, RunCompletion.recover(recovered, emptyList()))
+        val completed = RunCompletion.complete(RunCompletion.endCooldown(staged, end + 63_000),
+            emptyList(), wantsAudio = true)
+        assertEquals(SummarySpeech.ATTEMPTED, completed.automaticSpeech?.speech)
+        assertNull(RunCompletion.complete(completed.run, emptyList(), wantsAudio = true).automaticSpeech)
+    }
+
+    @Test fun progressComparisonRejectsARouteThatOnlySharesItsStart() {
+        val previous = trace(start = origin - AdaptiveTrainer.DAY, seconds = 1900)
+        val current = trace(seconds = 1900)
+        val differentRoute = current.copy(points = current.points.map {
+            it.copy(lat = 50.0, lon = 10.0 + (it.lat - 50.0) * 1.55)
+        })
+        assertNotNull(Metrics.benchmark(differentRoute))
+        assertNull(ComparisonEngine.latestCompleted(listOf(previous, differentRoute)).result)
+        assertEquals(previous.id, ComparisonEngine.latestCompleted(listOf(previous, current)).result?.referenceId)
+    }
+
     @Test fun slowDriftPromptsOneAdjustmentAndRechecksAfterTwoMinutes() {
         val full = trace(1000, hr = { t -> if(t<360) 128 else if(t<805) 128+(t-360)/19 else 138 })
         val coach = SessionCoach(plan(MissionId.M02), emptyList(), profile)

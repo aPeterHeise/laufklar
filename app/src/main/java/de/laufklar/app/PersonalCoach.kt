@@ -5,7 +5,7 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 enum class CueKind { START, PHASE, DISTANCE, EFFORT, RECOVERY, ROUTE, PROGRESS, TASK, GUIDANCE, SKIP }
-data class CoachEvent(val elapsed: Double, val kind: CueKind, val text: String)
+data class CoachEvent(val elapsed: Double, val kind: CueKind, val text: String, val speedUpBelow: Int? = null)
 data class EffortCue(val text: String, val recovered: Boolean = false)
 
 /** Budgeted interventions with recovery feedback. A frequent pulse never becomes a learned safe limit. */

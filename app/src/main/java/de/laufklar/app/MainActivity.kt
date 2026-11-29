@@ -79,6 +79,14 @@ class MainActivity:ComponentActivity(){
         Live.sensorOwnership.device(profile.sensorAddress)
     }}
     LaunchedEffect(ready,profile.healthExport){if(ready&&profile.healthExport)HealthExporter(context).exportPending()}
+    LaunchedEffect(Unit) {
+        Live.startError.collect { error ->
+            if (error != null) {
+                notice = error
+                Live.startError.value = null
+            }
+        }
+    }
     val previewWanted=ready&&((tab==0&&active==null&&previousActive==null&&detailId==null&&!privacy)||sensorDialog)
     DisposableEffect(previewWanted,context){
         Live.sensorOwnership.preview(previewWanted,context)
@@ -96,13 +104,12 @@ class MainActivity:ComponentActivity(){
     fun healthConnect(){if(HealthExporter(context).available()) healthPermissions.launch(HealthExporter.basePermissions + if(repo.profile.value.shareRoute)setOf(HealthExporter.routePermission)else emptySet()) else notice="Health Connect ist auf diesem Gerät nicht verfügbar."}
     LaunchedEffect(active?.id,runs.size){if(active!=null)previousActive=active!!.id else if(previousActive!=null){detailId=previousActive;previousActive=null}}
     fun connectSensor(){request(arrayOf(Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT)){sensorDialog=true;Live.sensorOwnership.reconnect();Live.sensor.scan()}}
-    fun start(mode:RunMode,workout:Workout,readiness:Readiness,minutes:Int=0,openPath:Boolean=false){
+    fun start(mode:RunMode,workout:Workout,readiness:Readiness,minutes:Int=0,openPath:Boolean=false,tempoConfirmation:String?=null){
         if(storageError!=null){notice=storageError;return}
-        if(workout==Workout.INTERVALS&&runs.any{it.hasTempoWork()&&it.started>System.currentTimeMillis()-7*24*3600_000L}){notice="In den letzten 7 Tagen gab es eine Tempoeinheit. Wähle heute einen lockeren Lauf.";return}
         val perms=buildList{add(Manifest.permission.POST_NOTIFICATIONS);if(mode==RunMode.OUTDOOR){add(Manifest.permission.ACCESS_FINE_LOCATION);add(Manifest.permission.ACCESS_COARSE_LOCATION)};if(profile.sensorAddress!=null){add(Manifest.permission.BLUETOOTH_CONNECT);add(Manifest.permission.BLUETOOTH_SCAN)}}.toTypedArray()
         request(perms){
             if(mode==RunMode.OUTDOOR&&context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)notice="Für Outdoor-Aufzeichnung bitte präzisen Standort erlauben. Laufband ist ohne GPS möglich."
-            else runCatching{context.startForegroundService(Intent(context,RunService::class.java).setAction(RunService.START).putExtra("mode",mode.name).putExtra("workout",workout.name).putExtra("readiness",readiness.name).putExtra(RunService.CONFIRMED_MINUTES,minutes).putExtra(RunService.OPEN_PATH,openPath))}.onFailure{notice="Lauf konnte nicht starten: ${it.message}"}
+            else runCatching{context.startForegroundService(Intent(context,RunService::class.java).setAction(RunService.START).putExtra("mode",mode.name).putExtra("workout",workout.name).putExtra("readiness",readiness.name).putExtra(RunService.CONFIRMED_MINUTES,minutes).putExtra(RunService.OPEN_PATH,openPath).putExtra(RunService.TEMPO_CONFIRMATION,tempoConfirmation))}.onFailure{notice="Lauf konnte nicht starten: ${it.message}"}
         }
     }
     Scaffold(containerColor=Ink,bottomBar={if(active==null&&detailId==null&&!privacy)NavigationBar(containerColor=Ink,tonalElevation=0.dp){
@@ -138,20 +145,25 @@ class MainActivity:ComponentActivity(){
 fun localDate(time:Long)=Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
 fun dateText(time:Long)=Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE, d. MMM · HH:mm",Locale.GERMANY))
 fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minusDays(offset*7L).plusDays(1);val start=end.minusDays(7);return runs.filter{val d=localDate(it.started);!d.isBefore(start)&&d.isBefore(end)}}
-@Composable fun Home(profile:Profile,runs:List<Run>,onStart:(RunMode,Workout,Readiness)->Unit,onConnect:()->Unit,onProfile:()->Unit,onTempoStart:((RunMode,Workout,Readiness,Int,Boolean)->Unit)?=null){
+@Composable fun Home(profile:Profile,runs:List<Run>,onStart:(RunMode,Workout,Readiness)->Unit,onConnect:()->Unit,onProfile:()->Unit,onTempoStart:((RunMode,Workout,Readiness,Int,Boolean,String)->Unit)?=null){
     var mode by rememberSaveable{mutableStateOf(RunMode.OUTDOOR)};var workout by rememberSaveable{mutableStateOf(Workout.EASY)}
     var readiness by rememberSaveable{mutableStateOf(Readiness.READY)}
     val recent=weekRuns(runs)
-    val plan=remember(profile,runs,mode,readiness){AdaptiveTrainer.plan(profile,runs,mode,readiness)}
-    val learning=remember(profile,runs,mode){LearningEvaluator.evaluate(runs,mode,System.currentTimeMillis())}
-    val target=remember(profile,learning){LearningEvaluator.target(profile,learning)}
+    val planning = remember(profile, runs, mode, readiness) {
+        WorkoutPlanning(profile, runs, mode, readiness, System.currentTimeMillis())
+    }
+    val plan = planning.day
+    val learning = planning.learning
+    val target = planning.target
     var confirmTempo by rememberSaveable { mutableStateOf(false) }
     var confirmedMinutes by rememberSaveable { mutableStateOf("30") }
     var openPath by rememberSaveable { mutableStateOf(false) }
-    val startMinutes=confirmedMinutes.toIntOrNull()?.takeIf { it in 21..120 }
-    val preview=remember(profile,runs,mode,readiness,workout,startMinutes,openPath) {
-        MissionPlanner.create(profile,runs,mode,readiness,workout,startMinutes.takeIf { workout==Workout.INTERVALS },openPath,System.currentTimeMillis())
+    val startMinutes=confirmedMinutes.toIntOrNull()?.takeIf { it in WorkoutPlanning.tempoMinutes }
+    val preview=remember(planning,workout,startMinutes,openPath) {
+        planning.preview(workout, startMinutes, openPath)
     }
+    val tempoConfirmation = preview.tempoConfirmation
+    val tempoDuration = preview.seconds?.let { "${it / 60}′ geplant" } ?: "Dauer wählen"
     val badges=remember(runs){SummaryBuilder.badges(runs)}
     val points=remember(runs){runs.sumOf { run -> run.missionAttempts.count { it.state==MissionState.SUCCEEDED } }}
     LaunchedEffect(plan){workout=plan.suggested}
@@ -178,15 +190,16 @@ fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minu
             }
             Eyebrow(if(plan.restRecommended)"Heute ist Erholung empfohlen"else "Heute laufen")
             Text("Dein Coach begleitet die Runde mit einer kleinen Aufgabe und passenden Vergleichen. Du entscheidest, wann du fertig bist.",color=Muted,fontSize=13.sp,lineHeight=20.sp)
-            plan.available().filter { it != Workout.INTERVALS || learning.observedPace != null }.forEach{w->
+            planning.available.forEach{w->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if(workout==w)Lime.copy(alpha=.10f)else Panel).clickable{workout=w}.padding(16.dp),verticalAlignment=Alignment.CenterVertically){
                     RadioButton(selected=workout==w,onClick={workout=w});Spacer(Modifier.width(8.dp));Column(Modifier.weight(1f)){if(w==plan.suggested&&!plan.restRecommended)Text("Heute empfohlen",color=Lime,fontSize=10.sp);Text(w.label,fontWeight=FontWeight.SemiBold);Text(workoutSubtitle(w,plan),color=Muted,fontSize=12.sp)}
-                    Text(plan.durationLabel(w),color=if(workout==w)Lime else Muted,fontSize=20.sp)
+                    Text(if(w==Workout.INTERVALS) "Planen" else plan.durationLabel(w),color=if(workout==w)Lime else Muted,fontSize=20.sp)
                 }
             }
             CardBlock {
                 Text(preview.title,fontWeight=FontWeight.SemiBold,color=Lime)
-                Text("${preview.warmup/60} Minuten ankommen, dann ${preview.missions.first().title.lowercase()}.",color=Muted,fontSize=13.sp)
+                Text(if(workout==Workout.INTERVALS && !preview.intense) "Wähle eine Dauer für die Tempoaufgabe."
+                    else "${preview.warmup/60} Minuten ankommen, dann ${preview.missions.first().title.lowercase()}.",color=Muted,fontSize=13.sp)
                 if(workout==Workout.LONG) Text(workoutExplanation(workout,plan),color=Muted,fontSize=13.sp)
                 if(workout!=Workout.INTERVALS && preview.missions.size>1) Text("Wenn Zeit bleibt: mit Reserve ins Ziel.",color=Muted,fontSize=12.sp)
             }
@@ -202,7 +215,7 @@ fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minu
             readiness==Readiness.UNWELL,{readiness=if(it)Readiness.UNWELL else Readiness.READY})
     }}
     Column(Modifier.fillMaxWidth().background(Ink).padding(horizontal=24.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-        Text("${workout.label} · ${plan.durationLabel(workout)}",fontSize=12.sp,color=Muted,modifier=Modifier.align(Alignment.CenterHorizontally))
+        Text("${workout.label} · ${if(workout==Workout.INTERVALS) tempoDuration else plan.durationLabel(workout)}",fontSize=12.sp,color=Muted,modifier=Modifier.align(Alignment.CenterHorizontally))
         FullButton("${mode.label} starten",Icons.Outlined.PlayArrow){
             if(workout==Workout.INTERVALS && onTempoStart!=null) confirmTempo=true else onStart(mode,workout,readiness)
         }
@@ -212,14 +225,14 @@ fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minu
         onDismissRequest={confirmTempo=false},
         title={Text("Tempoeinheit planen")},
         text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
-            Field("Geplante Minuten · 21–120",confirmedMinutes,{confirmedMinutes=it})
+            Field("Geplante Minuten · ${WorkoutPlanning.tempoMinutes.first}–${WorkoutPlanning.tempoMinutes.last}",confirmedMinutes,{confirmedMinutes=it})
             if(mode==RunMode.OUTDOOR) Toggle("Freier, übersichtlicher Abschnitt", "Damit sind kurze Steigerungen wählbar.", openPath, {openPath=it})
             Text(if(preview.intense) "${preview.missions.first().title} nach dem Aufwärmen. Danach mindestens fünf Minuten ruhig."
                 else "Für eine Tempoaufgabe fehlen Zeit oder geeignete Referenzdaten.")
         }},
-        confirmButton={TextButton(enabled=preview.intense && startMinutes!=null,onClick={
+        confirmButton={TextButton(enabled=tempoConfirmation!=null && startMinutes!=null,onClick={
             confirmTempo=false
-            onTempoStart?.invoke(mode,workout,readiness,startMinutes!!,mode==RunMode.OUTDOOR&&openPath)
+            onTempoStart?.invoke(mode,workout,readiness,startMinutes!!,openPath,tempoConfirmation!!)
         }){Text("Tempoeinheit starten")}},
         dismissButton={TextButton(onClick={confirmTempo=false}){Text("Zurück")}}
     )
@@ -546,14 +559,20 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
         val distance=km.replace(',','.').toDoubleOrNull();val effort=rpe.toIntOrNull()
         when{run.mode==RunMode.TREADMILL&&(distance==null||!distance.isFinite()||distance !in .01..200.0)->error="Bitte 0,01 bis 200 km eingeben."
             rpe.isNotBlank()&&(effort==null||effort !in 1..10)->error="Belastung zwischen 1 und 10 eingeben."
-            else->scope.launch{val updated=run.copy(correctedMeters=if(run.mode==RunMode.TREADMILL)distance!!*1000 else null,rpe=effort,note=note.take(2000),revision=run.revision+1,
-                unusualConditions=unusual,missionFeedback=difficulty,
-                missionAttempts=run.missionAttempts.map { attempt ->
-                    if (attempt.id!=MissionId.M08 || attempt.measuredFraction!=1.0) attempt
-                    else if (confirmedStrides) attempt.copy(state=MissionState.SUCCEEDED,result="Vier Steigerungen mit Bewegungsdaten und bestätigter Ausführung.")
-                    else attempt.copy(state=MissionState.PARTIAL,result="Vier Steigerungen begleitet. Die Ausführung ist offen.")
-                });val refreshed=if(updated.summary!=null) updated.copy(summary=SummaryBuilder.build(updated,repo.runs.value).copy(speech=updated.summary.speech)) else updated
-                repo.save(refreshed);edit=false;if(profile.healthExport)onNotice(HealthExporter(context).export(refreshed))}
+            else->scope.launch {
+                val edits = RunEdits(if (run.mode == RunMode.TREADMILL) distance!! * 1000 else null,
+                    effort, note, unusual, difficulty, confirmedStrides)
+                val refreshed = try {
+                    repo.editRun(run.id, edits)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    error = "Die Änderungen konnten nicht gespeichert werden."
+                    return@launch
+                }
+                edit = false
+                if (refreshed != null && repo.profile.value.healthExport) onNotice(HealthExporter(context).export(refreshed))
+            }
         }
     }){Text("Speichern")}},dismissButton={TextButton(onClick={edit=false}){Text("Abbrechen")}})
     if(remove)AlertDialog(onDismissRequest={remove=false},title={Text("Lauf lokal löschen?")},text={Text("Die lokale Aufzeichnung wird entfernt. Bereits in Health Connect geteilte Daten und exportierte Dateien bleiben dort erhalten; du kannst sie in Health Connect beziehungsweise im Dateimanager löschen.")},confirmButton={TextButton(onClick={scope.launch{repo.delete(run);remove=false;onBack()}}){Text("Lokal löschen",color=Peach)}},dismissButton={TextButton(onClick={remove=false}){Text("Behalten")}})

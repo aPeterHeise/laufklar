@@ -50,6 +50,16 @@ data class SessionPlan(
     val learning: LearningSnapshot, val extraRepetitions: Int = 0, val version: Int = 1
 ) {
     val title get() = if (intense) "Kontrolliertes Tempo" else "Ruhige Ausdauer"
+    val tempoConfirmation: String?
+        get() = if (intense) "${missions.single().name}:$extraRepetitions:$tempoPace:$seconds" else null
+
+    fun recordingPhases(): List<Phase> = buildList {
+        add(Phase("Ankommen", warmup))
+        if (intense) missions.single().phases(extraRepetitions).forEach {
+            add(Phase(if (it.fast) "Tempo" else "Locker", it.seconds, it.fast))
+        }
+        add(Phase(if (intense) "Auslaufen" else "Deine Runde", 0))
+    }
 }
 
 fun Run.hasTempoWork(): Boolean = workout == Workout.INTERVALS ||
@@ -57,22 +67,47 @@ fun Run.hasTempoWork(): Boolean = workout == Workout.INTERVALS ||
 
 object MissionPlanner {
     fun create(profile: Profile, history: List<Run>, mode: RunMode, readiness: Readiness,
-               workout: Workout, confirmedMinutes: Int?, openPath: Boolean, now: Long): SessionPlan {
-        val learning = LearningEvaluator.evaluate(history, mode, now)
-        val day = AdaptiveTrainer.plan(profile, history, mode, readiness, now)
+               workout: Workout, confirmedMinutes: Int?, openPath: Boolean, now: Long): SessionPlan =
+        WorkoutPlanning(profile, history, mode, readiness, now).preview(workout, confirmedMinutes, openPath)
+}
+
+internal class WorkoutPlanning(
+    private val profile: Profile, private val history: List<Run>, private val mode: RunMode,
+    private val readiness: Readiness, now: Long
+) {
+    companion object {
+        val tempoMinutes = 23..120
+    }
+
+    val day = AdaptiveTrainer.plan(profile, history, mode, readiness, now)
+    val learning = LearningEvaluator.evaluate(history, mode, now)
+    val target = LearningEvaluator.target(profile, learning)
+    val available = day.available().filter { it != Workout.INTERVALS || learning.observedPace != null }
+
+    fun confirmStart(workout: Workout, minutes: Int?, openPath: Boolean, confirmation: String?): SessionPlan? {
+        if (workout !in available) return null
+        val preview = preview(workout, minutes, openPath)
+        if (workout == Workout.INTERVALS &&
+            (confirmation == null || confirmation != preview.tempoConfirmation)) return null
+        return preview
+    }
+
+    fun preview(workout: Workout, confirmedMinutes: Int?, openPath: Boolean): SessionPlan {
+        val budget = confirmedMinutes?.takeIf { workout == Workout.INTERVALS && it in tempoMinutes }?.times(60)
+        val tempoOptions = if (workout == Workout.INTERVALS && workout in available && budget != null) {
+            listOf(MissionId.M07, MissionId.M08, MissionId.M09, MissionId.M10).filter {
+                it.seconds + 990 <= budget && (it != MissionId.M08 || mode == RunMode.OUTDOOR && openPath)
+            }
+        } else emptyList()
+        val intense = tempoOptions.isNotEmpty()
+        val actualWorkout = if (workout == Workout.INTERVALS && !intense) Workout.EASY else workout
         val pace = profile.easyPaceOverride ?: learning.observedPace
         val seed = (history.filter { it.ended != null }.maxOfOrNull { it.started } ?: 17L) xor
-            (mode.ordinal.toLong() shl 4) xor workout.ordinal.toLong()
-        val budget = confirmedMinutes?.times(60)
-        val intense = workout == Workout.INTERVALS && day.qualityAllowed &&
-            budget != null && budget >= 1260 && learning.observedPace != null
-        val target = LearningEvaluator.target(profile, learning)
+            (mode.ordinal.toLong() shl 4) xor actualWorkout.ordinal.toLong()
         val past = history.sortedByDescending { it.started }
         val previous = past.mapNotNull { it.sessionPlan?.missions?.firstOrNull() }.take(2).toSet()
         val options = when {
-            intense -> listOf(MissionId.M07, MissionId.M08, MissionId.M09, MissionId.M10).filter {
-                it.seconds + 690 + 300 <= budget!! && (it != MissionId.M08 || openPath)
-            }
+            intense -> tempoOptions
             readiness != Readiness.READY || day.restRecommended -> listOf(MissionId.M02, MissionId.M04)
             else -> buildList {
                 addAll(listOf(MissionId.M01, MissionId.M02, MissionId.M04))
@@ -80,7 +115,7 @@ object MissionPlanner {
                 if (past.any { it.mode == mode && it.readiness == readiness.name && it.points.size >= 20 }) add(MissionId.M05)
             }
         }
-        val choices = options.filterNot { it in previous }.ifEmpty { options }.ifEmpty { listOf(MissionId.M02) }
+        val choices = options.filterNot { it in previous }.ifEmpty { options }
         val weighted = choices.flatMap { id ->
             List(if (!intense && id == MissionId.M05 && learning.runIds.size < 3) 3 else 1) { id }
         }
@@ -98,7 +133,7 @@ object MissionPlanner {
         }
         val tempoPace = if (extra > 0) priorPace ?: day.targetPace else day.targetPace
         return SessionPlan(intense, if (intense) 600 else 480, pace?.plus(20),
-            target, LearningEvaluator.source(profile), pace, tempoPace.takeIf { intense }, budget,
+            target, LearningEvaluator.source(profile), pace, tempoPace.takeIf { intense }, budget.takeIf { intense },
             if (intense) listOf(primary) else listOf(primary, MissionId.M06), seed,
             if (intense) "Geplante Tempoeinheit" else if (learning.runIds.size < 3) "Ruhige Referenz sammeln" else "Ruhige Aufgabe im Wechsel",
             learning, extra)

@@ -10,6 +10,8 @@ fun zonePurpose(zone: Int): String = when (zone) {
     else -> "Sehr hohe Intensität für kurze Belastungen."
 }
 
+data class TreadmillCue(val text: String, val speedUpBelow: Int? = null)
+
 class TreadmillGuidance(private val plan: SessionPlan, private val profile: Profile) {
     private val orientation = PulseTarget(profile.bounds[1], profile.bounds[2] - 1, plan.source)
     var target = plan.pulseTarget
@@ -35,7 +37,7 @@ class TreadmillGuidance(private val plan: SessionPlan, private val profile: Prof
         return "Dein Puls war drei Minuten gleichmäßig. Für lockere Abschnitte orientieren wir uns vorläufig an ${hr - 8} bis ${hr + 8} Schlägen."
     }
 
-    fun cue(run: Run, hr: Int?, lastInfo: Double, canIncrease: Boolean): String? {
+    fun cue(run: Run, hr: Int?, lastInfo: Double, canIncrease: Boolean): TreadmillCue? {
         val t = run.activeSeconds
         val timing = when {
             t >= plan.warmup && !warmupEnd -> {
@@ -54,6 +56,7 @@ class TreadmillGuidance(private val plan: SessionPlan, private val profile: Prof
         val motion = run.motion.lastOrNull()
         val moving = motion?.speed != null && motion.speed > 0
         val grade = motion?.grade
+        var speedUpBelow: Int? = null
         val context = when {
             hr == null && !moving -> "Stell das aktuelle Tempo ein und verbinde den Pulssensor. Starte so locker, dass du ganze Sätze sprechen kannst."
             hr == null -> "Der Puls fehlt gerade. Prüfe den Sensor und halte ein Tempo, bei dem du ganze Sätze sprechen kannst."
@@ -66,8 +69,10 @@ class TreadmillGuidance(private val plan: SessionPlan, private val profile: Prof
                     !moving -> "Trag das aktuelle Tempo ein, damit ich deinen Puls zusammen mit der Belastung einordnen kann."
                     hr <= target.low - 5 && zone < 2 && t >= plan.warmup && canIncrease &&
                         run.readiness == Readiness.READY.name && grade != null && grade in -1.0..3.0 &&
-                        t - lastSetting >= 75 && steadyBelow(run, target.low) ->
+                        t - lastSetting >= 75 && steadyBelow(run, target.low) -> {
+                        speedUpBelow = target.low - 5
                         "Wenn du entspannt ganze Sätze sprechen kannst, darfst du das Band einen kleinen Schritt schneller stellen."
+                    }
                     hr < target.low -> "Bleib locker. Du hast Spielraum, solange sich der Lauf leicht anfühlt."
                     hr >= target.high - 2 -> "Du liegst am oberen Rand des lockeren Richtwerts. Halte das Tempo."
                     else -> "Halte Tempo und Steigung."
@@ -79,12 +84,14 @@ class TreadmillGuidance(private val plan: SessionPlan, private val profile: Prof
                 "Puls $hr, $label$estimate.$explanation $action"
             }
         }
-        return listOf(timing, context).filter { it.isNotBlank() }.joinToString(" ")
+        return TreadmillCue(listOf(timing, context).filter { it.isNotBlank() }.joinToString(" "), speedUpBelow)
     }
 
-    private fun steadyBelow(run: Run, low: Int): Boolean {
-        val samples = run.pulses.asReversed().takeWhile { it.elapsed >= run.activeSeconds - 35 }
-        return samples.size >= 20 && samples.first().elapsed - samples.last().elapsed >= 25 &&
-            samples.all { it.bpm < low } && samples.zipWithNext().none { (a, b) -> a.time - b.time > 5_000 }
+    companion object {
+        internal fun steadyBelow(run: Run, low: Int): Boolean {
+            val samples = run.pulses.asReversed().takeWhile { it.elapsed >= run.activeSeconds - 35 }
+            return samples.size >= 20 && samples.first().elapsed - samples.last().elapsed >= 25 &&
+                samples.all { it.bpm < low } && samples.zipWithNext().none { (a, b) -> a.time - b.time > 5_000 }
+        }
     }
 }

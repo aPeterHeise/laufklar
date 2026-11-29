@@ -39,6 +39,10 @@ data class RunComparison(
 data class ComparisonEvaluation(val result: RunComparison? = null, val reason: String = "", val favorableRuns: Int = 0)
 
 object ComparisonEngine {
+    fun latestCompleted(history: List<Run>): ComparisonEvaluation =
+        history.filter { it.ended != null && !it.recovered }.maxByOrNull { it.started }
+            ?.let { evaluate(it, history) } ?: ComparisonEvaluation(reason = "Zeichne einen Lauf auf, um Vergleiche zu sammeln.")
+
     fun classify(paceDelta: Double, hrDelta: Double): ComparisonKind = when {
         paceDelta < -10 && hrDelta > 3 -> ComparisonKind.FASTER_HIGHER_PULSE
         paceDelta < -10 -> ComparisonKind.FASTER_AT_SIMILAR_PULSE

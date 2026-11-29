@@ -33,7 +33,9 @@ object Codec {
         put("phases",JSONArray(r.phases.map{JSONArray(listOf(it.name,it.duration,it.intense))}));put("targetPace",r.targetPace);put("reason",r.coachReason);put("readiness",r.readiness)
         put("rpe",r.rpe); put("note",r.note); put("export",r.exportStatus); put("revision",r.revision); put("exportedRevision",r.exportedRevision); put("recovered",r.recovered)
         put("openEnded",r.openEnded);put("plannedSeconds",r.plannedSeconds);put("coachMission",r.coachMission);put("coachOutcome",r.coachOutcome);put("referenceRunId",r.referenceRunId)
-        put("coachEvents",JSONArray(r.coachEvents.map{JSONArray(listOf(it.elapsed,it.kind.name,it.text))}))
+        put("coachEvents",JSONArray(r.coachEvents.map {
+            JSONArray(listOf(it.elapsed,it.kind.name,it.text)).apply { it.speedUpBelow?.let { limit -> put(limit) } }
+        }))
         put("sessionPlan",r.sessionPlan?.let(CoachingCodec::session))
         put("missionAttempts",JSONArray(r.missionAttempts.map(CoachingCodec::attempt)))
         put("summary",r.summary?.let(CoachingCodec::summary))
@@ -55,7 +57,8 @@ object Codec {
         pauses=array(j,"pauses"){PauseSpan(it.getLong(0),it.getLong(1))},rpe=if(j.has("rpe"))j.getInt("rpe")else null,note=j.optString("note"),exportStatus=j.optString("export","Noch nicht geteilt"),revision=j.optLong("revision",1),exportedRevision=j.optLong("exportedRevision",0),recovered=j.optBoolean("recovered"), phases=array(j,"phases"){Phase(it.getString(0),it.getInt(1),it.getBoolean(2))},targetPace=j.optInt("targetPace",345),coachReason=j.optString("reason"),readiness=j.optString("readiness","READY"),
         openEnded=j.optBoolean("openEnded"),plannedSeconds=if(j.has("plannedSeconds"))j.getInt("plannedSeconds")else null,
         coachMission=j.optString("coachMission"),coachOutcome=j.optString("coachOutcome"),referenceRunId=j.optString("referenceRunId").takeIf{it.isNotBlank()},
-        coachEvents=array(j,"coachEvents"){CoachEvent(it.getDouble(0),CueKind.valueOf(it.getString(1)),it.getString(2))},
+        coachEvents=array(j,"coachEvents"){CoachEvent(it.getDouble(0),CueKind.valueOf(it.getString(1)),it.getString(2),
+            if (it.isNull(3)) null else it.getInt(3))},
         sessionPlan=j.optJSONObject("sessionPlan")?.let(CoachingCodec::session),
         missionAttempts=j.items("missionAttempts"){a,i->CoachingCodec.attempt(a.getJSONObject(i))},
         summary=j.optJSONObject("summary")?.let(CoachingCodec::summary),
