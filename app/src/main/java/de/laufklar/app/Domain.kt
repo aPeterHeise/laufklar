@@ -45,9 +45,10 @@ data class Profile(
         else -> null
     }
 }
-data class TrackPoint(val time: Long, val elapsed: Double, val lat: Double, val lon: Double, val accuracy: Double, val segment: Int)
+data class TrackPoint(val time: Long, val elapsed: Double, val lat: Double, val lon: Double, val accuracy: Double, val segment: Int,
+                      val altitude: Double? = null, val verticalAccuracy: Double? = null)
 data class Pulse(val time: Long, val elapsed: Double, val bpm: Int)
-data class Motion(val time: Long, val elapsed: Double, val meters: Double, val speed: Double?)
+data class Motion(val time: Long, val elapsed: Double, val meters: Double, val speed: Double?, val grade: Double? = null)
 data class PauseSpan(val from: Long, val until: Long)
 enum class MissionFeedback(val label: String) { TOO_EASY("Zu leicht"), FIT("Passend"), TOO_HARD("Zu schwer") }
 

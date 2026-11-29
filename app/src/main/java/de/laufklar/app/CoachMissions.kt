@@ -142,9 +142,15 @@ class MissionRunner(private val plan: SessionPlan) {
             MissionId.M04 -> "Einen Gang zurück. Drei Minuten etwas ruhiger, ungefähr $tempo. Ich prüfe danach, wie dein Puls reagiert."
             MissionId.M05 -> "Ein Referenzstück. Sechshundert Meter im bisherigen Tempo von ungefähr $tempo."
             MissionId.M06 -> "Mit Reserve ins Ziel. Drei Minuten im ruhigen Rhythmus. Lass den Endspurt aus."
-            else -> "${id.title}. " + if (startsFast) fastCue(id, plan.tempoPace, id.phases(plan.extraRepetitions).first().seconds)
+            else -> "${id.title}. " + if (startsFast) fastCue(id, plannedTempo(run)?.roundToInt(), id.phases(plan.extraRepetitions).first().seconds)
                 else "Erst zwei Minuten ruhig, danach kontrolliert zügiger."
         }
+    }
+
+    fun skip(run: Run, message: String) {
+        if (current != null) finish(run, MissionState.ABORTED, message)
+        else attempts += MissionAttempt(plan.missions.first(), MissionState.ABORTED,
+            endedAt = run.activeSeconds, endedMeters = run.meters, result = message)
     }
 
     fun finish(run: Run, state: MissionState, message: String): String {
@@ -225,6 +231,7 @@ class MissionRunner(private val plan: SessionPlan) {
             attempt.id == MissionId.M03 && recent.hr?.let { it > plan.pulseTarget!!.high } == true -> -1
             attempt.id != MissionId.M03 && target != null && recent.pace < target - 15 -> -1
             hr != null && (plan.pulseTarget?.let { hr < it.high - 2 } ?: true) &&
+                (run.mode != RunMode.OUTDOOR || (run.motion.lastOrNull()?.grade ?: 0.0) < 3) &&
                 attempt.id in listOf(MissionId.M01, MissionId.M02, MissionId.M05) && target != null && recent.pace > target + 15 -> 1
             else -> 0
         }
@@ -249,7 +256,7 @@ class MissionRunner(private val plan: SessionPlan) {
             if (previous?.fast == true && attempt.id != MissionId.M08 && elapsed > end - previous.seconds + 35 &&
                 run.activeSeconds - lastCorrection >= 60) {
                 val recent = CoachingEvidence.time(run, run.activeSeconds - 32, run.activeSeconds - 2)
-                val target = if (attempt.id == MissionId.M07) attempt.pace?.minus(12) else plan.tempoPace?.toDouble()
+                val target = if (attempt.id == MissionId.M07) attempt.pace?.minus(12) else plannedTempo(run)
                 if (recent != null && target != null && recent.pace < target - 15) {
                     lastCorrection = run.activeSeconds
                     return "Etwas langsamer. Halte das vereinbarte Tempo."
@@ -259,7 +266,7 @@ class MissionRunner(private val plan: SessionPlan) {
         }
         if (previous?.fast == true && !recoveryOnly) {
             val window = CoachingEvidence.time(run, phaseStarted + if (attempt.id == MissionId.M08) 0 else 10, run.activeSeconds - 2)
-            val target = if (attempt.id == MissionId.M07) attempt.pace?.minus(12) else plan.tempoPace?.toDouble()
+            val target = if (attempt.id == MissionId.M07) attempt.pace?.minus(12) else plannedTempo(run)
             if (window != null) {
                 fastMeasured++
                 if (target != null && abs(window.pace - target) <= 20) fastPasses++
@@ -287,8 +294,13 @@ class MissionRunner(private val plan: SessionPlan) {
             recoveryOnly = true
             return finish(run, MissionState.PARTIAL, "Frischer Puls fehlt. Die schnellen Abschnitte enden hier. Bleib locker.")
         }
-        val pace = if (attempt.id == MissionId.M07) attempt.pace?.minus(12)?.roundToInt() else plan.tempoPace
+        val pace = if (attempt.id == MissionId.M07) attempt.pace?.minus(12)?.roundToInt() else plannedTempo(run)?.roundToInt()
         return fastCue(attempt.id, pace, phases[index].seconds)
+    }
+
+    private fun plannedTempo(run: Run): Double? = plan.tempoPace?.let { pace ->
+        if (run.mode == RunMode.TREADMILL) pace * Grade.loadFactor(run.motion.lastOrNull()?.grade ?: 0.0)
+        else pace.toDouble()
     }
 
     fun snapshot(): List<MissionAttempt> = attempts.toList() + listOfNotNull(current)

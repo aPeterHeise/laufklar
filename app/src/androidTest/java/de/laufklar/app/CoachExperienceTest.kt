@@ -28,6 +28,37 @@ class CoachExperienceTest {
         compose.onNodeWithText("TRAINING ABGESCHLOSSEN").assertDoesNotExist()
     }
 
+    @Test fun treadmillControlsAndPulseDialStayAvailableAfterSkippingTheOfferedMission() {
+        ready()
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("pm grant de.laufklar.app android.permission.POST_NOTIFICATIONS").close()
+        try {
+            compose.runOnUiThread {
+                compose.activity.startForegroundService(Intent(compose.activity, RunService::class.java)
+                    .setAction(RunService.START).putExtra("mode", RunMode.TREADMILL.name))
+            }
+            compose.waitUntil(10_000) { Live.run.value?.missionAttempts?.isNotEmpty() == true }
+            compose.onNodeWithText("Pulsanzeige").performClick()
+            compose.onNodeWithText("Zone 4 · Tempo").assertExists()
+            repeat(3) {
+                compose.runOnUiThread { RunService.instance?.pulse(118) }
+                SystemClock.sleep(850)
+            }
+            compose.onNodeWithText("118").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Tempo plus 0,5 km/h").performScrollTo().performClick()
+            compose.onNodeWithText("0 % übernehmen").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("Steigung plus 0,5 %").performScrollTo().performClick()
+            compose.waitUntil(10_000) { Live.run.value?.motion?.lastOrNull()?.grade == .5 }
+            assertEquals(.5, Live.beltSpeed.value, .001)
+            compose.onNodeWithText("Aufgabe überspringen").performScrollTo().performClick()
+            compose.waitUntil(10_000) { Live.run.value?.missionAttempts?.singleOrNull()?.state == MissionState.ABORTED }
+            compose.onNodeWithText("Aufgabe überspringen").assertDoesNotExist()
+            compose.onNodeWithText("Pulsanzeige").assertExists()
+        } finally {
+            if (Live.run.value != null) command(RunService.DISCARD)
+            compose.waitUntil(10_000) { Live.run.value == null && RunService.instance == null }
+        }
+    }
+
     @Test fun cooldownKeepsSensorOwnershipAndPersistsWithoutExtendingRun(){
         ready();val repo=compose.activity.repo();val original=repo.profile.value;val originalBpm=Live.bpm.value
         var runId:String?=null

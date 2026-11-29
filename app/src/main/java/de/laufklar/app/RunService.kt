@@ -28,6 +28,7 @@ object Live {
     val gps=MutableStateFlow("GPS bereit")
     val bpm=MutableStateFlow<Pair<Int,Long>?>(null)
     val beltSpeed=MutableStateFlow(0.0)
+    val beltGrade=MutableStateFlow<Double?>(null)
     val saving=MutableStateFlow(false)
     val reviewing=MutableStateFlow(false)
     val audioStatus=MutableStateFlow("Offline-Stimme wird vorbereitet")
@@ -187,9 +188,10 @@ class RunService:Service(),LocationListener {
             STOP_COOLDOWN->stopCooldown=true
             STOP_SUMMARY -> audio.stop()
             SKIP_MISSION -> Live.run.value?.takeIf { it.ended == null && !Live.paused.value }?.let {
-                val event = coach.skip(it)
-                Live.run.value = coach.snapshot(it)
-                announce(event)
+                coach.skip(it)?.let { event ->
+                    Live.run.value = coach.snapshot(it)
+                    announce(event)
+                }
             }
         }
         return START_NOT_STICKY
@@ -258,7 +260,7 @@ class RunService:Service(),LocationListener {
         previousPoint = null
         segment = 0
         reviewEnd = null
-        Live.paused.value=false;Live.autoPaused.value=false;Live.cooldownSeconds.value=null;Live.saving.value=false;Live.reviewing.value=false;Live.beltSpeed.value=0.0;finishing=false;stopCooldown=false;autoPause.reset();previousFix=null;lastLocationNanos=0
+        Live.paused.value=false;Live.autoPaused.value=false;Live.cooldownSeconds.value=null;Live.saving.value=false;Live.reviewing.value=false;Live.beltSpeed.value=0.0;Live.beltGrade.value=null;finishing=false;stopCooldown=false;autoPause.reset();previousFix=null;lastLocationNanos=0
         wake=getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"laufklar:run").apply{acquire((6*60*60+120)*1000L)}
         if(mode==RunMode.OUTDOOR)startGps()
         startTimer()
@@ -280,16 +282,19 @@ class RunService:Service(),LocationListener {
     }
     private fun wall()=startWall+(SystemClock.elapsedRealtime()-startTick)
     fun timeNow()=wall()
-    private fun tick(){
+    private fun tick(coaching: Boolean = true){
         val now=SystemClock.elapsedRealtime();val dt=(now-lastTick)/1000.0;lastTick=now
         if(Live.paused.value||finishing||Live.run.value?.ended!=null)return
         val old=Live.run.value?:return
         var r=old.copy(activeSeconds=old.activeSeconds+dt)
         if(r.mode==RunMode.TREADMILL){
             val speed=Live.beltSpeed.value/3.6
-            r=r.copy(meters=r.meters+dt*speed,motion=r.motion+Motion(wall(),r.activeSeconds,r.meters+dt*speed,speed.takeIf{it>0}))
+            val time = wall()
+            val meters = r.meters + dt * speed
+            val sample = Motion(time, r.activeSeconds, meters, speed.takeIf { it > 0 }, Live.beltGrade.value)
+            r = r.copy(meters = meters, motion = if (time > (r.motion.lastOrNull()?.time ?: 0)) r.motion + sample else r.motion)
         }
-        val cue = coach.update(r, wall())
+        val cue = if (coaching) coach.update(r, wall()) else null
         Live.run.value = coach.snapshot(r)
         cue?.let(::announce)
     }
@@ -299,15 +304,22 @@ class RunService:Service(),LocationListener {
         val run = Live.run.value ?: return
         val state = run.missionAttempts.lastOrNull()
         val urgent = event.kind == CueKind.EFFORT
-        val priority = urgent || event.kind == CueKind.PHASE || event.kind == CueKind.TASK
+        val skipping = event.kind == CueKind.SKIP
+        val beltCue = event.kind == CueKind.GUIDANCE && run.mode == RunMode.TREADMILL
+        val speed = Live.beltSpeed.value
+        val grade = Live.beltGrade.value
+        val hadPulse = Metrics.freshHr(run.pulses, wall()) != null
+        val priority = urgent || skipping || event.kind == CueKind.PHASE || event.kind == CueKind.TASK
         val key = when {
             urgent -> "effort"
             event.kind == CueKind.DISTANCE || event.kind == CueKind.PROGRESS -> "distance"
             event.kind == CueKind.PHASE -> "phase"
+            event.kind == CueKind.GUIDANCE -> "guidance"
+            skipping -> "skip"
             else -> null
         }
         val lifetime = when {
-            event.kind == CueKind.PHASE || state?.id?.intense == true -> 5_000L
+            event.kind == CueKind.PHASE || state?.let { it.id.intense && !it.state.terminal } == true -> 5_000L
             priority -> 12_000L
             else -> 20_000L
         }
@@ -316,9 +328,11 @@ class RunService:Service(),LocationListener {
                 val live = Live.run.value
                 val latest = live?.missionAttempts?.lastOrNull()
                 val samePhase = state?.startedAt == latest?.startedAt && state?.phase == latest?.phase && state?.state == latest?.state
+                val relevantBeltCue = !beltCue || speed == Live.beltSpeed.value && grade == Live.beltGrade.value &&
+                    (live?.let { Metrics.freshHr(it.pulses, wall()) != null } == hadPulse)
                 live?.id == run.id && live.ended == null && !Live.paused.value &&
-                    repo().profile.value.audio && (urgent || samePhase)
-            }), next = priority, interrupt = urgent)
+                    repo().profile.value.audio && (urgent || samePhase && relevantBeltCue)
+            }), next = priority, interrupt = urgent || skipping)
     }
 
     private fun activeAtReception(run: Run): Double =
@@ -343,7 +357,9 @@ class RunService:Service(),LocationListener {
         val age=(SystemClock.elapsedRealtimeNanos()-location.elapsedRealtimeNanos)/1e9
         if(age !in 0.0..5.0||!location.hasAccuracy()){autoPause.reset();return}
         lastLocationNanos=location.elapsedRealtimeNanos
-        val fix=TrackPoint(wall(),r.activeSeconds,location.latitude,location.longitude,location.accuracy.toDouble(),segment)
+        val altitude = location.altitude.takeIf { location.hasAltitude() && it.isFinite() }
+        val verticalAccuracy = location.verticalAccuracyMeters.toDouble().takeIf { location.hasVerticalAccuracy() && it.isFinite() }
+        val fix=TrackPoint(wall(),r.activeSeconds,location.latitude,location.longitude,location.accuracy.toDouble(),segment,altitude,verticalAccuracy)
         if(!Metrics.acceptedGps(previousFix,fix)){autoPause.reset();Live.gps.value="GPS ungenau · Punkt verworfen";return}
         previousFix=fix
         val measuredSpeed=location.speed.toDouble().takeIf{location.hasSpeed()&&location.hasSpeedAccuracy()&&location.speedAccuracyMetersPerSecond in 0f..1f&&location.accuracy<=15f&&it in 0.0..9.0}
@@ -374,7 +390,8 @@ class RunService:Service(),LocationListener {
         }
         previousPoint=point
         val speed=measuredSpeed ?: if(distance>0&&previous!=null) distance/((point.time-previous.time)/1000.0) else null
-        Live.run.value=r.copy(meters=r.meters+distance,points=r.points+point,motion=r.motion+Motion(point.time,point.elapsed,r.meters+distance,speed))
+        val grade = if (distance > 0) Grade.outdoor(r.points, point) else null
+        Live.run.value=r.copy(meters=r.meters+distance,points=r.points+point,motion=r.motion+Motion(point.time,point.elapsed,r.meters+distance,speed,grade))
         Live.gps.value="GPS ±${location.accuracy.toInt()} m"
     }
     override fun onProviderDisabled(provider:String){Live.gps.value="GPS ausgeschaltet · Strecke wird nicht ergänzt";segment++;previousPoint=null;previousFix=null;autoPause.reset()}
@@ -402,7 +419,27 @@ class RunService:Service(),LocationListener {
         Live.run.value = run.copy(cooldown = cooldown.copy(recovery = method))
     }
 
-    fun speed(kmh:Double){if(!finishing&&Live.run.value?.ended==null&&kmh.isFinite()&&kmh in 0.0..25.0){tick();Live.beltSpeed.value=kmh}}
+    fun speed(kmh: Double) {
+        if (!kmh.isFinite() || kmh !in 0.0..25.0 || kmh == Live.beltSpeed.value || !canEditBelt()) return
+        tick(coaching = false)
+        Live.beltSpeed.value = kmh
+        coach.beltSettingsChanged(Live.run.value!!, changedGrade = false)
+    }
+
+    fun grade(percent: Double) {
+        if (!percent.isFinite() || percent !in Grade.MIN_BELT..Grade.MAX_BELT || percent == Live.beltGrade.value || !canEditBelt()) return
+        val change = Live.beltGrade.value?.let { kotlin.math.abs(it - percent) >= .25 } ?: true
+        tick(coaching = false)
+        Live.beltGrade.value = percent
+        val run = Live.run.value!!
+        coach.beltSettingsChanged(run, changedGrade = change)?.let { event ->
+            Live.run.value = coach.snapshot(run)
+            announce(event)
+        }
+    }
+
+    private fun canEditBelt() = !finishing && !Live.reviewing.value &&
+        Live.run.value?.let { it.mode == RunMode.TREADMILL && it.ended == null } == true
     private fun pause(automatic:Boolean=false){
         if(Live.run.value==null||finishing||Live.run.value?.ended!=null)return
         if(Live.paused.value){
@@ -511,6 +548,7 @@ class RunService:Service(),LocationListener {
                     Live.autoPaused.value = false
                     Live.reviewing.value = false
                     Live.beltSpeed.value = 0.0
+                    Live.beltGrade.value = null
                     Live.saving.value = false
                     Live.message.value = "Lauf gespeichert"
                     if (wantsAudio) {
@@ -530,6 +568,7 @@ class RunService:Service(),LocationListener {
                     }
                 }
                 Live.run.value=null;Live.paused.value=false;Live.autoPaused.value=false;Live.reviewing.value=false;Live.cooldownSeconds.value=null;Live.beltSpeed.value=0.0
+                Live.beltGrade.value = null
                 Live.message.value=if(discard)"Lauf nicht gespeichert"else "Lauf gespeichert"
                 stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()
             }catch(e:CancellationException){throw e}

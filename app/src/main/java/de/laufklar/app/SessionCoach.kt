@@ -8,6 +8,7 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
     private val runner = MissionRunner(plan)
     private val effort = EffortMonitor()
     private val route = RouteMatcher(history)
+    private val belt = TreadmillGuidance(plan, profile)
     private val events = mutableListOf<CoachEvent>()
     private var routeMatch: RouteMatch? = null
     private var nextRouteCheck = 0.0
@@ -35,7 +36,9 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
             if (exhausted) emptyList()
             else listOf(MissionAttempt(plan.missions.first(), if (offered) MissionState.OFFERED else MissionState.PLANNED))
         }
-        return run.copy(sessionPlan = plan, missionAttempts = attempts, coachEvents = events.toList(),
+        val session = if (run.mode == RunMode.TREADMILL && belt.target != plan.pulseTarget)
+            plan.copy(pulseTarget = belt.target) else plan
+        return run.copy(sessionPlan = session, missionAttempts = attempts, coachEvents = events.toList(),
             coachMission = runner.current?.id?.title ?: plan.missions.first().title,
             coachOutcome = attempts.lastOrNull { it.state.terminal }?.result.orEmpty())
     }
@@ -45,10 +48,24 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
         return CoachEvent(run.activeSeconds, kind, message).also { events += it }
     }
 
-    fun skip(run: Run): CoachEvent {
-        if (runner.current == null) exhausted = true
-        val message = runner.finish(run, MissionState.ABORTED, "Aufgabe übersprungen. Lauf in deinem ruhigen Rhythmus weiter.")
-        return emit(run, CueKind.TASK, message)
+    fun skip(run: Run): CoachEvent? {
+        if (runner.current == null && runner.attempts.isNotEmpty()) return null
+        exhausted = true
+        closingSaid = true
+        val message = if (run.mode == RunMode.TREADMILL)
+            "Aufgabe übersprungen. Wir laufen frei weiter. ${if (run.activeSeconds < plan.warmup) "Wärme dich weiter locker auf." else "Finde ein Tempo, bei dem du ganze Sätze sprechen kannst."} Ich begleite dich weiter nach Puls."
+        else "Aufgabe übersprungen. Laufe frei weiter. Ich melde mich zu Puls und Strecke."
+        runner.skip(run, message)
+        return emit(run, CueKind.SKIP, message)
+    }
+
+    fun beltSettingsChanged(run: Run, changedGrade: Boolean): CoachEvent? {
+        belt.settingsChanged(run.activeSeconds)
+        if (!changedGrade || runner.current == null) return null
+        closingSaid = true
+        val message = runner.finish(run, MissionState.PARTIAL,
+            "Die Steigung hat sich geändert. Die Aufgabe endet hier. Laufe locker weiter, bis sich dein Puls eingependelt hat.")
+        return emit(run, CueKind.SKIP, message)
     }
 
     fun pause(run: Run): CoachEvent? {
@@ -76,6 +93,7 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
     fun update(run: Run, now: Long): CoachEvent? {
         val t = run.activeSeconds
         val hr = Metrics.freshHr(run.pulses, now)
+        val treadmill = run.mode == RunMode.TREADMILL
         val crossed = run.meters >= nextDistance
         val distance = if (crossed) {
             val milestone = floor(run.meters / profile.cueMeters) * profile.cueMeters
@@ -84,8 +102,9 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
         } else ""
         if (events.isEmpty()) {
             offered = true
-            val target = plan.pulseTarget?.let { " Heute orientieren wir uns an ${it.low} bis ${it.high} Schlägen, ${it.source.label}." }
-                ?: " Dein persönlicher Pulsbereich ist noch offen."
+            val target = plan.pulseTarget?.let { " Heute orientieren wir uns locker an ${it.low} bis ${it.high} Schlägen, ${it.source.label}." }
+                ?: if (treadmill) " Für deinen ersten Pulsrichtwert brauche ich drei gleichmäßige Minuten. Verbinde den Pulssensor und trag Tempo und Steigung ein, auch null Prozent."
+                else " Für deinen Pulsrichtwert brauche ich ruhige Läufe mit Pulsmessung und deiner Belastungsangabe."
             return emit(run, CueKind.START,
                 "${plan.title}. Erst ${plan.warmup / 60} Minuten locker ankommen. Danach: ${plan.missions.first().title}.$target")
         }
@@ -94,6 +113,7 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
         // A measured maximum still gives estimated training boundaries, not a measured threshold.
         val effortCue = effort.update(run, profile, now, fast, limitOverride = when {
             fast -> profile.bounds[4]
+            treadmill -> profile.bounds[4]
             plan.pulseTarget != null -> plan.pulseTarget.high + 1
             else -> profile.bounds[4]
         }, estimatedTarget = plan.pulseTarget?.source != TargetSource.USER_CALIBRATED_THRESHOLD, allowDrift = !resumed && t >= plan.warmup)
@@ -108,22 +128,27 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
         if (!fast && !resumed && !effort.active) {
             drift(run, hr)?.let { return emit(run, it.first, it.second) }
         }
-        if (t >= 60 && t < 300 && !openingSaid && !resumed && plan.openingPace != null) {
-            val pace = Metrics.recentPace(run.motion, t)
-            if (pace != null && pace < plan.openingPace - 20) {
+        if (!treadmill && t >= 60 && t < 300 && !openingSaid && !resumed && plan.openingPace != null) {
+            val section = CoachingEvidence.time(run, t - 60, t - 2)
+            if (section != null && section.effortPace < plan.openingPace - 20) {
                 if (openingOutside == null) openingOutside = t
                 if (t - openingOutside!! >= 30) {
                     openingSaid = true
-                    return emit(run, CueKind.TASK, "Für den ruhigen Einstieg bist du schneller als geplant. Nimm etwas Tempo heraus.")
+                    return emit(run, CueKind.TASK, if ((section.loadFactor ?: 1.0) > 1.10)
+                        "Der Anstieg macht den Einstieg anstrengender. Nimm etwas Tempo heraus."
+                    else "Für den ruhigen Einstieg bist du schneller als geplant. Nimm etwas Tempo heraus.")
                 }
             } else openingOutside = null
         }
-        if (t >= nextRouteCheck) {
+        if (!treadmill && t >= nextRouteCheck) {
             routeMatch = route.match(run)
             nextRouteCheck = t + 10
         }
         val match = routeMatch?.takeIf { now - (run.points.lastOrNull()?.time ?: 0) in 0..10_000 }
         val attempt = runner.current
+        if (treadmill && attempt == null && !effort.active && !driftEpisode && !resumed) {
+            belt.learn(snapshot(run))?.let { return emit(run, CueKind.GUIDANCE, it) }
+        }
         if (attempt != null) {
             val increasedLoad = effort.active || driftEpisode
             if (increasedLoad && attempt.id !in listOf(MissionId.M03, MissionId.M04, MissionId.M06))
@@ -147,7 +172,7 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
                 return emit(run, CueKind.TASK, "Für die Aufgabe warte ich auf einen gleichmäßigen, gut gemessenen Abschnitt. Lauf locker weiter.")
             }
         }
-        if (runner.current == null && runner.attempts.isNotEmpty() && !closingSaid && t - lastInfo >= 25) {
+        if (!treadmill && runner.current == null && runner.attempts.isNotEmpty() && !closingSaid && t - lastInfo >= 25) {
             closingSaid = true
             return emit(run, CueKind.TASK, "Die Aufgabe ist ausgewertet. Den Rest der Runde halten wir ruhig.")
         }
@@ -160,7 +185,13 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
             nearEndSaid = true
             return emit(run, CueKind.ROUTE, "Noch etwa ${(match.remaining / 50).roundToInt() * 50} Meter bis zum Ende der aufgezeichneten Runde. Bleib im ruhigen Rhythmus.")
         }
+        if (treadmill && runner.current == null && !resumed && !effort.active && !driftEpisode) {
+            belt.cue(run, hr, lastInfo, canIncrease = !plan.intense && t >= effort.settlingUntil)?.let {
+                return emit(run, CueKind.GUIDANCE, if (distance.isEmpty()) it else "$distance $it")
+            }
+        }
         if (distance.isEmpty()) return null
+        if (treadmill && t - lastInfo < 35) return null
         if (!comparisonSaid && !plan.intense && runner.current == null && t >= 720) {
             val result = ComparisonEngine.evaluate(snapshot(run), history).result
             if (result != null) {
@@ -178,14 +209,17 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
                 if (target == null) "Puls $hr. Halte den Rhythmus der Aufgabe."
                 else "Puls $hr, ${if (hr > target.high) "über" else if (hr < target.low) "unter" else "im"} heutigen Bereich."
             }
+            treadmill -> "Puls $hr, ${if (profile.zone(hr) == 0) "unter Zone 1" else "Zone ${profile.zone(hr)}"}."
+            run.motion.lastOrNull()?.takeIf { t - it.elapsed < 10 }?.grade?.let { it >= 3 } == true ->
+                "Puls $hr. Am Anstieg zählt die Anstrengung. Halte es locker."
             plan.pulseTarget != null -> plan.pulseTarget.context(hr)
-            else -> "Puls $hr. Dein persönlicher Bereich ist noch offen. Heute ruhig weiterlaufen."
+            else -> "Puls $hr. ${zonePurpose(profile.zone(hr))}"
         }
         return emit(run, CueKind.DISTANCE, "$distance ${pace?.let { "Pace ${Metrics.pace(it)}. " }.orEmpty()}$context")
     }
 
     private fun startMission(run: Run, hr: Int?, match: RouteMatch?): String? {
-        if (runner.attempts.size >= 2) return null
+        if (runner.attempts.size >= 2 || run.mode == RunMode.TREADMILL && runner.attempts.isNotEmpty()) return null
         val t = run.activeSeconds
         val recent = CoachingEvidence.time(run, t - 122, t - 2) ?: return null
         if (recent.pace !in 180.0..1200.0) return null
@@ -270,7 +304,7 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
         val previousHr = older?.hr
         val currentHr = current?.hr
         val rising = previousHr != null && currentHr != null && currentHr - previousHr >= 8 &&
-            current.pace >= older.pace / 1.03
+            CoachingEvidence.comparableEffort(current, older) && current.effortPace >= older.effortPace / 1.03
         if (!rising) { slowDriftSince = null; return null }
         if (slowDriftSince == null) slowDriftSince = t
         if (t - slowDriftSince!! < 60) return null

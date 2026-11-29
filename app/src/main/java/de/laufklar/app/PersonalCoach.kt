@@ -4,7 +4,7 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-enum class CueKind { START, PHASE, DISTANCE, EFFORT, RECOVERY, ROUTE, PROGRESS, TASK }
+enum class CueKind { START, PHASE, DISTANCE, EFFORT, RECOVERY, ROUTE, PROGRESS, TASK, GUIDANCE, SKIP }
 data class CoachEvent(val elapsed: Double, val kind: CueKind, val text: String)
 data class EffortCue(val text: String, val recovered: Boolean = false)
 
@@ -30,9 +30,8 @@ class EffortMonitor {
         if (hr == null) { aboveSince = null; belowSince = null; return null }
         val seconds = run.activeSeconds
         val older = run.pulses.filter { it.elapsed in seconds - 180..seconds - 90 && now - it.time in 90_000..200_000 }.map { it.bpm }
-        val currentPace = Metrics.recentPace(run.motion, seconds)
-        val oldPace = Metrics.recentPace(run.motion.filter { it.elapsed <= seconds - 90 }, seconds - 90)
-        val drift = allowDrift && !intense && seconds >= 480 && older.size >= 30 && hr - older.average() >= 12 && currentPace != null && oldPace != null && currentPace >= oldPace - 10
+        val drift = allowDrift && !intense && seconds >= 480 && older.size >= 30 && hr - older.average() >= 12 &&
+            CoachingEvidence.similarOrLighterEffort(run, seconds - 152, seconds - 92, seconds - 62, seconds - 2, tolerance = 10.0)
         val limit = limitOverride ?: if (intense || profile.estimated) profile.bounds[4] else profile.bounds[2]
         val above = hr >= limit || drift
         if (above) { if (aboveSince == null) aboveSince = seconds } else aboveSince = null

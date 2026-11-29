@@ -60,17 +60,41 @@ object ComparisonEngine {
                 old.mode == run.mode && !old.unusualConditions && compatibleTargets(run, old) && Metrics.sameReadiness(run, old) && old.hasTempoWork() == run.hasTempoWork()
         }.sortedByDescending { it.started }.take(12).toList()
         if (candidates.isEmpty()) return ComparisonEvaluation(reason = "Ein früherer Lauf mit passender Tagesform und passendem Auftrag fehlt.")
-        if (run.mode != RunMode.OUTDOOR)
-            return ComparisonEvaluation(reason = "Für Laufbandvergleiche fehlt ein bestätigtes gleiches Strecken- und Steigungsprotokoll.")
         if (run.hasTempoWork()) return ComparisonEvaluation(reason = "Tempoabschnitte werden als eigene Missionen ausgewertet.")
-        val matches = if (trend) candidates.mapNotNull { compare(run, it) }.take(3) else
-            listOfNotNull(candidates.firstNotNullOfOrNull { compare(run, it) })
+        val windows = if (run.mode == RunMode.TREADMILL) beltSections(run) else emptyList()
+        fun match(old: Run) = if (run.mode == RunMode.TREADMILL) compareBelt(windows, old) else compare(run, old)
+        val matches = if (trend) candidates.asSequence().mapNotNull(::match).take(3).toList() else
+            listOfNotNull(candidates.firstNotNullOfOrNull(::match))
         val latest = matches.firstOrNull()
-            ?: return ComparisonEvaluation(reason = "Es fehlen mindestens 500 Meter und drei Minuten auf derselben Strecke mit durchgängigen Tempo- und Pulsdaten.")
+            ?: return ComparisonEvaluation(reason = if (run.mode == RunMode.TREADMILL)
+                "Für einen Laufbandvergleich fehlen ruhige Drei-Minuten-Abschnitte mit Puls, Tempo und gleicher eingetragener Steigung."
+            else "Es fehlen mindestens 500 Meter und drei Minuten auf derselben Strecke mit durchgängigen Tempo- und Pulsdaten.")
         val favorable = if (matches.size == 3) matches.count {
             it.kind == ComparisonKind.FASTER_AT_SIMILAR_PULSE || it.kind == ComparisonKind.LOWER_PULSE_AT_SIMILAR_PACE
         } else 0
         return ComparisonEvaluation(latest, favorableRuns = favorable)
+    }
+
+    private fun beltSections(run: Run): List<Section> {
+        if (run.motion.none { it.grade != null }) return emptyList()
+        val warmup = run.sessionPlan?.warmup ?: 480
+        return (warmup..(run.activeSeconds.toInt() - 180) step 180).mapNotNull { offset ->
+            val start = offset.toDouble()
+            LearningEvaluator.treadmillWindow(run, start, start + 180)
+        }
+    }
+
+    private fun compareBelt(windows: List<Section>, reference: Run): RunComparison? {
+        if (windows.isEmpty()) return null
+        val previous = beltSections(reference)
+        val (a, b) = windows.firstNotNullOfOrNull { current ->
+            previous.filter { abs(it.stableGrade!! - current.stableGrade!!) <= .25 && abs(it.from - current.from) <= 180 }
+                .minByOrNull { abs(it.from - current.from) }?.let { current to it }
+        } ?: return null
+        return RunComparison(reference.id, reference.started, listOf(ComparedSection(0.0, a.meters, a, b)),
+            a.pace, b.pace, a.hr!!, b.hr!!, classify(a.pace - b.pace, a.hr - b.hr),
+            reference.distance, reference.activeSeconds, (reference.ended!! - reference.started) / 1000.0,
+            false, referenceRevision = reference.revision)
     }
 
     private fun compatibleTargets(run: Run, old: Run): Boolean {
@@ -126,6 +150,7 @@ object ComparisonEngine {
                 if (!CoachingEvidence.quiet(reference, first.point.elapsed, last.point.elapsed)) continue
                 val old = CoachingEvidence.time(reference, first.point.elapsed, last.point.elapsed) ?: continue
                 if (old.seconds < 180 || old.hr == null || abs(old.meters / current.meters - 1) > .06) continue
+                if (old.loadFactor != null && current.loadFactor != null && abs(old.loadFactor - current.loadFactor) > .10) continue
                 sections += ComparedSection(start.meters, end.meters, current, old)
                 referenceFloor = index
                 break

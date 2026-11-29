@@ -5,7 +5,7 @@ import kotlin.math.roundToInt
 
 enum class TargetSource(val label: String) {
     AGE_ESTIMATE("Altersformel"), MEASURED_MAX_PERCENT("Prozent vom gemessenen Maximalpuls"),
-    OBSERVED_EASY("vorläufiger Bereich aus Referenzläufen"),
+    OBSERVED_EASY("vorläufig aus eigenen Messungen"),
     USER_DEFINED_UNVERIFIED("selbst hinterlegte Grenzen"),
     USER_CALIBRATED_THRESHOLD("persönlich bestimmte Schwelle")
 }
@@ -20,13 +20,24 @@ data class PulseTarget(val low: Int, val high: Int, val source: TargetSource) {
 }
 
 data class Section(
-    val from: Double, val until: Double, val meters: Double, val hr: Double?, val coverage: Double
+    val from: Double, val until: Double, val meters: Double, val hr: Double?, val coverage: Double,
+    val loadFactor: Double? = null, val stableGrade: Double? = null
 ) {
     val seconds get() = until - from
     val pace get() = seconds * 1000 / meters
+    val effortPace get() = pace / (loadFactor ?: 1.0)
 }
 
 object CoachingEvidence {
+    fun similarOrLighterEffort(run: Run, olderFrom: Double, olderUntil: Double,
+                               currentFrom: Double, currentUntil: Double, tolerance: Double): Boolean {
+        val older = time(run, olderFrom, olderUntil) ?: return false
+        val current = time(run, currentFrom, currentUntil) ?: return false
+        return comparableEffort(current, older) && current.effortPace >= older.effortPace - tolerance
+    }
+
+    fun comparableEffort(a: Section, b: Section) = (a.loadFactor == null) == (b.loadFactor == null)
+
     private fun elapsedAt(samples: List<Motion>, meters: Double): Double? {
         val index = samples.binarySearch { it.meters.compareTo(meters) }
         if (index >= 0) return samples[index].elapsed
@@ -66,6 +77,10 @@ object CoachingEvidence {
         val endMeters = if (until.elapsed == end) until.meters else positionAt(b - 1, b, end)
         val meters = endMeters - startMeters
         if (!meters.isFinite() || meters <= 0) return null
+        var gradeDistance = 0.0
+        var loadDistance = 0.0
+        var minGrade = Double.POSITIVE_INFINITY
+        var maxGrade = Double.NEGATIVE_INFINITY
         for (i in a until b) {
             val p = points[i]
             val q = points[i + 1]
@@ -77,6 +92,16 @@ object CoachingEvidence {
             if (distance / motionSeconds > 9) return null
             // GPS is sampled at reception. Active time must agree with wall time through this window.
             if (abs((q.time - p.time) / 1000.0 - dt) > 2.5) return null
+            if (run.mode == RunMode.TREADMILL && distance <= 0) return null
+            val grade = q.grade
+            if (grade != null && distance > 0 && dt > 0) {
+                val overlap = (minOf(end, q.elapsed) - maxOf(start, p.elapsed)).coerceAtLeast(0.0)
+                val within = distance * overlap / dt
+                gradeDistance += within
+                loadDistance += within * Grade.loadFactor(grade)
+                minGrade = minOf(minGrade, grade)
+                maxGrade = maxOf(maxGrade, grade)
+            }
         }
         var covered = 0.0
         var sum = 0.0
@@ -92,7 +117,9 @@ object CoachingEvidence {
             sum += overlap * p.bpm
         }
         val coverage = (covered / (end - start)).coerceIn(0.0, 1.0)
-        return Section(start, end, meters, if (coverage >= .8) sum / covered else null, coverage)
+        val load = if (gradeDistance >= meters * .8) (loadDistance + (meters - gradeDistance)) / meters else null
+        val grade = if (gradeDistance >= meters * .99 && maxGrade - minGrade <= .5) (minGrade + maxGrade) / 2 else null
+        return Section(start, end, meters, if (coverage >= .8) sum / covered else null, coverage, load, grade)
     }
 
     fun quiet(run: Run, start: Double, end: Double): Boolean {
@@ -123,9 +150,10 @@ data class LearningSnapshot(
     val missing: String = "Ein ruhiger Abschnitt mit Puls und Belastungsangabe fehlt.",
     val version: Int = 1
 ) {
-    fun description(): String {
-        val learned = observedPace?.let { " · ruhiges Tempo etwa ${Metrics.pace(it.toDouble())} min/km" }.orEmpty()
-        return "Referenzläufe ${runIds.size}/3$learned. $missing".trim()
+    fun description(mode: RunMode): String {
+        val learned = observedPace?.let { " · ruhiges Tempo in der Ebene etwa ${Metrics.pace(it.toDouble())} min/km" }.orEmpty()
+        val expected = if (mode == RunMode.OUTDOOR) "/3" else ""
+        return "Referenzläufe ${runIds.size}$expected$learned. $missing".trim()
     }
 }
 
@@ -133,8 +161,27 @@ object LearningEvaluator {
     fun evaluate(history: List<Run>, mode: RunMode, now: Long): LearningSnapshot {
         val candidates = history.asSequence().filter {
             it.ended != null && !it.recovered && it.mode == mode && it.readiness == Readiness.READY.name &&
-                it.workout != Workout.INTERVALS && now - it.started in 0..35 * AdaptiveTrainer.DAY
+                !it.unusualConditions && !it.hasTempoWork() && now - it.started in 0..35 * AdaptiveTrainer.DAY
         }.sortedByDescending { it.started }.toList()
+        if (mode == RunMode.TREADMILL) {
+            val references = candidates.asSequence().mapNotNull { run ->
+                treadmillReference(run)?.let { run to it }
+            }.distinctBy { it.first.id }.take(3).toList()
+            if (references.isEmpty()) return LearningSnapshot(missing =
+                "Für deinen ersten Richtwert brauchen wir drei gleichmäßige Minuten mit Puls, Tempo und möglichst bekannter Steigung.")
+            val hrs = references.map { it.second.hr!!.roundToInt() }.sorted()
+            val spread = hrs.last() - hrs.first()
+            val consistent = spread <= 12
+            val center = if (consistent) (hrs[(hrs.size - 1) / 2] + hrs[hrs.size / 2]) / 2
+                else references.first().second.hr!!.roundToInt()
+            val confirmed = consistent && references.size > 1 && references.all { it.first.rpe in 2..4 }
+            val width = if (confirmed) 5 else 8
+            val pace = references.map { it.second.effortPace.roundToInt() }.sorted().let { it[it.size / 2] }
+            return LearningSnapshot(references.map { it.first.id }, pace,
+                PulseTarget(center - width, center + width, TargetSource.OBSERVED_EASY), spread, references.first().first.started,
+                if (confirmed) "Der Richtwert passt sich an neue geeignete Läufe an."
+                else "Vorläufiger Richtwert aus ruhigen Abschnitten. Dein Belastungsgefühl hilft beim Nachjustieren.")
+        }
         var needsRating = false
         val references = candidates.asSequence().mapNotNull { run ->
             val section = (480..(run.activeSeconds.toInt() - 300) step 30).firstNotNullOfOrNull { offset ->
@@ -142,7 +189,7 @@ object LearningEvaluator {
                 if (!CoachingEvidence.quiet(run, start, start + 300)) return@firstNotNullOfOrNull null
                 val value = CoachingEvidence.time(run, start, start + 300) ?: return@firstNotNullOfOrNull null
                 value.takeIf { it.hr != null && it.pace in 180.0..1200.0 &&
-                    CoachingEvidence.bandFraction(run, start, start + 300) { part -> abs(part.pace - it.pace) <= 30 } >= .8 }
+                    CoachingEvidence.bandFraction(run, start, start + 300) { part -> abs(part.effortPace - it.effortPace) <= 30 } >= .8 }
             } ?: return@mapNotNull null
             if (run.rpe == null) needsRating = true
             if (run.rpe !in 2..4) return@mapNotNull null
@@ -154,8 +201,33 @@ object LearningEvaluator {
         val hrs = references.map { it.second.hr!!.roundToInt() }.sorted()
         val spread = hrs.last() - hrs.first()
         val target = if (spread <= 12) PulseTarget(hrs[1] - 5, hrs[1] + 5, TargetSource.OBSERVED_EASY) else null
-        return LearningSnapshot(ids, references.map { it.second.pace.roundToInt() }.sorted()[1], target, spread,
+        return LearningSnapshot(ids, references.map { it.second.effortPace.roundToInt() }.sorted()[1], target, spread,
             references.first().first.started, if (target == null) "Der Puls schwankt noch zu stark für ein Zahlenziel." else "")
+    }
+
+    private fun treadmillReference(run: Run): Section? {
+        if (run.rpe != null && run.rpe !in 2..4) return null
+        val legacy = run.motion.none { it.grade != null }
+        val first = (run.sessionPlan?.warmup ?: 480) / 2
+        return (first..(run.activeSeconds.toInt() - 180) step 30).firstNotNullOfOrNull { offset ->
+            val from = offset.toDouble()
+            treadmillWindow(run, from, from + 180, allowUnknownGrade = legacy)
+        }
+    }
+
+    fun treadmillWindow(run: Run, from: Double, until: Double, allowUnknownGrade: Boolean = false): Section? {
+        if (run.readiness != Readiness.READY.name || run.hasTempoWork() || until - from < 180 ||
+            run.coachEvents.any { it.kind == CueKind.EFFORT && it.elapsed in (from - 120)..until }) return null
+        val section = CoachingEvidence.time(run, from, until) ?: return null
+        val hr = section.hr ?: return null
+        if (hr < run.zoneBounds[0] || hr >= run.zoneBounds[3] || hr + 8 >= run.zoneBounds[4] ||
+            section.pace !in 180.0..1200.0) return null
+        if (section.stableGrade == null && !allowUnknownGrade) return null
+        val stable = CoachingEvidence.bandFraction(run, from, until) {
+            val pulse = it.hr
+            pulse != null && abs(pulse - hr) <= 6 && abs(it.pace - section.pace) <= 20
+        }
+        return section.takeIf { stable >= .9 }
     }
 
     fun source(profile: Profile): TargetSource = when {

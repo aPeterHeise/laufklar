@@ -6,6 +6,7 @@ import org.json.JSONObject
 internal fun JSONObject.number(key: String): Double? = if (has(key) && !isNull(key)) getDouble(key) else null
 internal fun JSONObject.integer(key: String): Int? = if (has(key) && !isNull(key)) getInt(key) else null
 internal fun JSONObject.timestamp(key: String): Long? = if (has(key) && !isNull(key)) getLong(key) else null
+internal fun JSONArray.optionalDouble(index: Int): Double? = if (isNull(index)) null else getDouble(index)
 internal fun <T> JSONObject.items(key: String, read: (JSONArray, Int) -> T): List<T> =
     optJSONArray(key)?.let { array -> List(array.length()) { read(array, it) } }.orEmpty()
 
@@ -72,9 +73,9 @@ internal object CoachingCodec {
         j.optInt("phase", -1), j.number("first"), j.number("second"), j.number("fraction"), j.integer("hrChange"),
         j.integer("segment"), j.optInt("version", 1))
 
-    private fun section(s: Section) = JSONArray(listOf(s.from, s.until, s.meters, s.hr, s.coverage))
+    private fun section(s: Section) = JSONArray(listOf(s.from, s.until, s.meters, s.hr, s.coverage, s.loadFactor, s.stableGrade))
     private fun section(a: JSONArray) = Section(a.getDouble(0), a.getDouble(1), a.getDouble(2),
-        if (a.isNull(3)) null else a.getDouble(3), a.getDouble(4))
+        a.optionalDouble(3), a.getDouble(4), a.optionalDouble(5), a.optionalDouble(6))
 
     fun comparison(c: RunComparison) = JSONObject().apply {
         put("reference", c.referenceId)

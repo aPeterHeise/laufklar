@@ -26,9 +26,9 @@ object Codec {
     fun run(r: Run) = JSONObject().apply {
         put("id",r.id); put("start",r.started); put("end",r.ended); put("mode",r.mode.name); put("workout",r.workout.name)
         put("seconds",r.activeSeconds); put("meters",r.meters); put("corrected",r.correctedMeters); put("bounds",JSONArray(r.zoneBounds)); put("estimated",r.estimatedZones)
-        put("points",JSONArray(r.points.map{JSONArray(listOf(it.time,it.elapsed,it.lat,it.lon,it.accuracy,it.segment))}))
+        put("points",JSONArray(r.points.map{JSONArray(listOf(it.time,it.elapsed,it.lat,it.lon,it.accuracy,it.segment,it.altitude,it.verticalAccuracy))}))
         put("pulses",JSONArray(r.pulses.map{JSONArray(listOf(it.time,it.elapsed,it.bpm))}))
-        put("motion",JSONArray(r.motion.map{JSONArray(listOf(it.time,it.elapsed,it.meters,it.speed))}))
+        put("motion",JSONArray(r.motion.map{JSONArray(listOf(it.time,it.elapsed,it.meters,it.speed,it.grade))}))
         put("pauses",JSONArray(r.pauses.map{JSONArray(listOf(it.from,it.until))}))
         put("phases",JSONArray(r.phases.map{JSONArray(listOf(it.name,it.duration,it.intense))}));put("targetPace",r.targetPace);put("reason",r.coachReason);put("readiness",r.readiness)
         put("rpe",r.rpe); put("note",r.note); put("export",r.exportStatus); put("revision",r.revision); put("exportedRevision",r.exportedRevision); put("recovered",r.recovered)
@@ -50,8 +50,8 @@ object Codec {
         id=j.getString("id"),started=j.getLong("start"),ended=if(j.has("end"))j.getLong("end")else null,
         mode=RunMode.valueOf(j.getString("mode")),workout=Workout.valueOf(j.getString("workout")),activeSeconds=j.getDouble("seconds"),meters=j.getDouble("meters"),correctedMeters=if(j.has("corrected"))j.getDouble("corrected")else null,
         zoneBounds=j.getJSONArray("bounds").let{a->List(a.length()){a.getInt(it)}}, estimatedZones=j.optBoolean("estimated",true),
-        points=array(j,"points"){TrackPoint(it.getLong(0),it.getDouble(1),it.getDouble(2),it.getDouble(3),it.getDouble(4),it.getInt(5))},
-        pulses=array(j,"pulses"){Pulse(it.getLong(0),it.getDouble(1),it.getInt(2))},motion=array(j,"motion"){Motion(it.getLong(0),it.getDouble(1),it.getDouble(2),if(it.isNull(3))null else it.getDouble(3))},
+        points=array(j,"points"){TrackPoint(it.getLong(0),it.getDouble(1),it.getDouble(2),it.getDouble(3),it.getDouble(4),it.getInt(5),it.optionalDouble(6),it.optionalDouble(7))},
+        pulses=array(j,"pulses"){Pulse(it.getLong(0),it.getDouble(1),it.getInt(2))},motion=array(j,"motion"){Motion(it.getLong(0),it.getDouble(1),it.getDouble(2),it.optionalDouble(3),it.optionalDouble(4))},
         pauses=array(j,"pauses"){PauseSpan(it.getLong(0),it.getLong(1))},rpe=if(j.has("rpe"))j.getInt("rpe")else null,note=j.optString("note"),exportStatus=j.optString("export","Noch nicht geteilt"),revision=j.optLong("revision",1),exportedRevision=j.optLong("exportedRevision",0),recovered=j.optBoolean("recovered"), phases=array(j,"phases"){Phase(it.getString(0),it.getInt(1),it.getBoolean(2))},targetPace=j.optInt("targetPace",345),coachReason=j.optString("reason"),readiness=j.optString("readiness","READY"),
         openEnded=j.optBoolean("openEnded"),plannedSeconds=if(j.has("plannedSeconds"))j.getInt("plannedSeconds")else null,
         coachMission=j.optString("coachMission"),coachOutcome=j.optString("coachOutcome"),referenceRunId=j.optString("referenceRunId").takeIf{it.isNotBlank()},

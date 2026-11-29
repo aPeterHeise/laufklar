@@ -1,0 +1,103 @@
+package de.laufklar.app
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class TreadmillCoachingTest {
+    private val profile = Profile()
+    private val start = 1_800_000_000_000L
+
+    private fun trace(started: Long = start, hr: Int = 119, grade: Double? = 0.0, pace: Double = 390.0): Run {
+        val motion = (0..800).map { second ->
+            Motion(started + second * 1000L, second.toDouble(), second * 1000 / pace, 1000 / pace, grade)
+        }
+        return Run(started = started, ended = started + 800_000, mode = RunMode.TREADMILL, workout = Workout.EASY,
+            activeSeconds = 800.0, meters = motion.last().meters, zoneBounds = profile.bounds, motion = motion,
+            pulses = motion.map { Pulse(it.time, it.elapsed, hr) })
+    }
+
+    private fun at(full: Run, seconds: Int) = full.copy(ended = null, activeSeconds = seconds.toDouble(),
+        meters = full.motion[seconds].meters, motion = full.motion.take(seconds + 1), pulses = full.pulses.take(seconds + 1))
+
+    private fun coach(history: List<Run> = emptyList(), p: Profile = profile) = SessionCoach(
+        MissionPlanner.create(p, history, RunMode.TREADMILL, Readiness.READY, Workout.EASY, null, false, start), history, p)
+
+    @Test fun oneLegacyRunWithoutRatingProvidesProvisionalRangeForSecondSession() {
+        val previous = trace(start - AdaptiveTrainer.DAY, hr = 135, grade = null)
+        val learning = LearningEvaluator.evaluate(listOf(previous), RunMode.TREADMILL, start)
+        assertEquals(PulseTarget(127, 143, TargetSource.OBSERVED_EASY), learning.target)
+        val next = trace(start, hr = 139, grade = 2.0).copy(rpe = 3)
+        val updated = LearningEvaluator.evaluate(listOf(next, previous), RunMode.TREADMILL, start + 800_000)
+        assertEquals(PulseTarget(129, 145, TargetSource.OBSERVED_EASY), updated.target)
+        assertNull(LearningEvaluator.evaluate(listOf(previous.copy(rpe = 7)), RunMode.TREADMILL, start).target)
+        assertNull(LearningEvaluator.evaluate(listOf(previous.copy(pulses = emptyList())), RunMode.TREADMILL, start).target)
+    }
+
+    @Test fun timeBasedAudioArrivesDespiteFrequentDistanceCuesAndPublishesLiveRange() {
+        val full = trace()
+        val coach = coach(p = profile.copy(cueMeters = 100))
+        val cues = (0..550).mapNotNull { t -> coach.update(at(full, t), start + t * 1000L) }
+        assertTrue(cues.first().text.contains("drei gleichmäßige Minuten"))
+        assertTrue(cues.any { it.elapsed < 200 && it.kind == CueKind.GUIDANCE && it.text.contains("Grundlagenausdauer") })
+        assertTrue(cues.any { it.elapsed == 240.0 && it.text.contains("Hälfte des Aufwärmens") })
+        assertTrue(cues.any { it.elapsed == 480.0 && it.text.contains("Aufwärmen geschafft") })
+        assertEquals(PulseTarget(111, 127, TargetSource.OBSERVED_EASY), coach.snapshot(at(full, 550)).sessionPlan?.pulseTarget)
+    }
+
+    @Test fun skippingAnOfferedOrActiveMissionStopsItAndFreeGuidanceContinues() {
+        val full = trace()
+        for (skipAt in listOf(30, 600)) {
+            val coach = coach()
+            (0..skipAt).forEach { t -> coach.update(at(full, t), start + t * 1000L) }
+            val skipped = at(full, skipAt)
+            val before = coach.snapshot(skipped).missionAttempts.single()
+            assertEquals(if (skipAt == 30) MissionState.OFFERED else MissionState.ACTIVE, before.state)
+            assertEquals(CueKind.SKIP, coach.skip(skipped)?.kind)
+            assertNull(coach.skip(skipped))
+            val cues = (skipAt + 1..800).mapNotNull { t -> coach.update(at(full, t), start + t * 1000L) }
+            assertTrue(cues.any { it.kind == CueKind.GUIDANCE })
+            assertEquals(MissionState.ABORTED, coach.snapshot(full).missionAttempts.single().state)
+        }
+    }
+
+    @Test fun fasterCueNeedsFreshSteadyPulseAndEasyReadiness() {
+        val full = trace(hr = 100)
+        val plan = MissionPlanner.create(profile, emptyList(), RunMode.TREADMILL, Readiness.READY,
+            Workout.EASY, null, false, start)
+        fun cue(run: Run) = TreadmillGuidance(plan, profile).cue(run, Metrics.freshHr(run.pulses, start + 700_000),
+            lastInfo = 0.0, canIncrease = true).orEmpty()
+        val run = at(full, 700)
+        assertTrue(cue(run).contains("Schritt schneller"))
+        assertFalse(cue(run.copy(pulses = emptyList())).contains("Schritt schneller"))
+        assertFalse(cue(run.copy(readiness = Readiness.TIRED.name)).contains("Schritt schneller"))
+        assertTrue(cue(at(trace(hr = 150, grade = 4.0), 700)).contains("Steigung oder Tempo heraus"))
+    }
+
+    @Test fun gradeWeightsEffortAndComparisonRequiresRecordedMatchingGrades() {
+        val flat = trace()
+        val hill = trace(grade = 4.0)
+        val section = CoachingEvidence.time(hill, 480.0, 660.0)!!
+        assertEquals(390.0, section.pace, .001)
+        assertEquals(325.0, section.effortPace, .001)
+        val previous = trace(start - AdaptiveTrainer.DAY, grade = 4.0, pace = 410.0)
+        val comparison = ComparisonEngine.evaluate(hill, listOf(previous)).result!!
+        assertEquals(ComparisonKind.FASTER_AT_SIMILAR_PULSE, comparison.kind)
+        assertNull(ComparisonEngine.evaluate(flat, listOf(previous)).result)
+        assertNull(ComparisonEngine.evaluate(trace(grade = null), listOf(previous)).result)
+        assertEquals(hill, Codec.run(Codec.run(hill)))
+        assertEquals(comparison, CoachingCodec.comparison(CoachingCodec.comparison(comparison)))
+    }
+
+    @Test fun outdoorGradeUsesSmoothedElevationAndRejectsNoisyOrInterruptedTraces() {
+        val points = (0..59).map { t ->
+            TrackPoint(t * 1000L, t.toDouble(), 50 + (t * 2.0) / 111194.93, 10.0, 4.0, 0,
+                80 + t * .10, 2.0)
+        }
+        val last = points.last()
+        assertEquals(5.0, Grade.outdoor(points.dropLast(1), last)!!, .1)
+        assertNull(Grade.outdoor(points.dropLast(1), last.copy(verticalAccuracy = 12.0)))
+        assertNull(Grade.outdoor(points.dropLast(1), last.copy(segment = 1)))
+        assertNull(Grade.outdoor(points.dropLast(1), last.copy(altitude = null)))
+        assertEquals(last, Codec.run(Codec.run(trace().copy(points = listOf(last)))).points.single())
+    }
+}
