@@ -8,7 +8,7 @@ data class DailyPlan(
     val focus:TrainingFocus, val reason:String, val suggested:Workout, val restRecommended:Boolean,
     val qualityAllowed:Boolean, val targetPace:Int, val easyMinutes:Int, val longMinutes:Int,
     val repetitions:Int, val workSeconds:Int, val achieved:Boolean, val readiness:Readiness,
-    val startingPaceKnown:Boolean = true
+    val startingPaceKnown:Boolean = true, val tempoBlock: String? = null
 ){
     fun phases(workout:Workout):List<Phase> = when(workout){
         Workout.EASY,Workout.LONG->listOf(Phase("Ankommen",300),Phase(if(workout==Workout.LONG)"Ausdauer sammeln"else "Deine Runde",0))
@@ -68,10 +68,25 @@ object AdaptiveTrainer {
         val priorWeeks=all.filter{now-it.started in 7*DAY until 28*DAY}
         val weeklyBase=priorWeeks.sumOf{it.activeSeconds}/3
         val loadHigh=priorWeeks.size>=4&&week.sumOf{it.activeSeconds}>weeklyBase*1.2
-        val recentHard=all.any{now-it.started<7*DAY&&it.hasTempoWork()}
         val rest=readiness==Readiness.UNWELL||latest?.let{now-it.ended!!<24*3_600_000L}==true||week.size>=profile.runsPerWeek||loadHigh
         val startingPace=profile.usualPace?:learning.observedPace?.takeIf{learning.runIds.size>=3}
-        val qualityAllowed=startingPace!=null&&profile.intensityReady&&focus in setOf(TrainingFocus.BUILD,TrainingFocus.MAINTAIN)&&readiness==Readiness.READY&&!recentHard&&!rest&&latest?.let{now-it.ended!!>=48*3_600_000L}!=false
+        val recentTempo = week.firstOrNull { it.hasTempoWork() }
+        fun timeAt(time: Long) = java.time.Instant.ofEpochMilli(time).atZone(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("EEE, d. MMM · HH:mm", java.util.Locale.GERMANY))
+        val tempoBlock = when {
+            readiness != Readiness.READY -> "Für Tempo üben ist ein erholter Tag vorgesehen."
+            !profile.intensityReady -> "Wenn du dich bereit fühlst, bestätige intensive Einheiten im Profil."
+            startingPace == null -> "Ergänze dein gewohntes Tempo oder sammle drei verwertbare Referenzläufe."
+            recentTempo != null -> "Seit deiner Tempoeinheit sind sieben Tage Abstand vorgesehen. Frühestens wieder am ${timeAt(recentTempo.started + 7 * DAY)}. Dann erneut prüfen."
+            latest != null && now - latest.ended!! < 48 * 3_600_000L ->
+                "Nach dem letzten Lauf sind 48 Stunden Abstand vorgesehen. Frühestens wieder am ${timeAt(latest.ended + 48 * 3_600_000L)}. Dann erneut prüfen."
+            rest -> "Dein Trainingsumfang spricht heute für Erholung. Prüfe die Tempoeinheit nach der Erholung erneut."
+            focus == TrainingFocus.LEARN -> "Für Tempo üben fehlen noch regelmäßige Läufe. Zeichne weitere lockere Einheiten auf."
+            focus == TrainingFocus.RETURN -> "Sammle nach der längeren Pause erst wieder regelmäßige lockere Einheiten."
+            focus == TrainingFocus.RECOVER -> "Sammle nach den letzten Belastungshinweisen erst wieder ruhige Einheiten."
+            else -> null
+        }
+        val qualityAllowed = tempoBlock == null
         val recentQuality=rested.firstOrNull{it.workout==Workout.INTERVALS}
         val successful=recentQuality?.let(::qualitySucceeded)==true
         val wellTolerated=rested.take(3).count{run->
@@ -115,7 +130,7 @@ object AdaptiveTrainer {
             distanceKnown->"Die Zieldistanz ist dir vertraut. Gleichmäßige Runden und passende Tempoeinheiten helfen beim nächsten Schritt zum Zeitziel. Deine bisherigen Läufe bestimmen die Aufgaben."
             else->"Deine Runde bleibt offen. Für den Weg zur Zieldistanz kannst du „Länger laufen“ wählen: etwa $long Minuten, angepasst an deinen zuletzt vertragenen Umfang."
         }
-        return DailyPlan(focus,reason,suggested,rest,qualityAllowed,target,easy,long,reps,work,achieved,readiness,startingPace!=null)
+        return DailyPlan(focus,reason,suggested,rest,qualityAllowed,target,easy,long,reps,work,achieved,readiness,startingPace!=null,tempoBlock)
     }
 }
 // Primary source: Thuany et al., Healthcare 2021, Table 2. Selected cells with >=10 participants.

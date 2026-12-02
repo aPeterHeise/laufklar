@@ -95,3 +95,20 @@ class TreadmillGuidance(private val plan: SessionPlan, private val profile: Prof
         }
     }
 }
+
+fun beltTargetSource(plan: SessionPlan?, target: PulseTarget): String {
+    if (target.source != TargetSource.OBSERVED_EASY) return target.source.label
+    if (plan?.learning?.target != target) return "aus drei gleichmäßigen Minuten heute"
+    return when (val count = plan.learning.runIds.size) {
+        0 -> target.source.label
+        1 -> "vorläufig aus einem früheren Laufbandlauf"
+        else -> "aus $count früheren Laufbandläufen"
+    }
+}
+
+fun beltTargetPosition(hr: Int, target: PulseTarget): String = when {
+    hr > target.high -> "Über dem lockeren Richtwert"
+    hr >= target.high - 2 -> "Am oberen Rand des lockeren Richtwerts"
+    hr < target.low -> "Unter dem lockeren Richtwert"
+    else -> "Im lockeren Richtwert"
+}

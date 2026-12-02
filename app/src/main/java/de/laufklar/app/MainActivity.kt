@@ -104,12 +104,12 @@ class MainActivity:ComponentActivity(){
     fun healthConnect(){if(HealthExporter(context).available()) healthPermissions.launch(HealthExporter.basePermissions + if(repo.profile.value.shareRoute)setOf(HealthExporter.routePermission)else emptySet()) else notice="Health Connect ist auf diesem Gerät nicht verfügbar."}
     LaunchedEffect(active?.id,runs.size){if(active!=null)previousActive=active!!.id else if(previousActive!=null){detailId=previousActive;previousActive=null}}
     fun connectSensor(){request(arrayOf(Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT)){sensorDialog=true;Live.sensorOwnership.reconnect();Live.sensor.scan()}}
-    fun start(mode:RunMode,workout:Workout,readiness:Readiness,minutes:Int=0,openPath:Boolean=false,tempoConfirmation:String?=null){
+    fun start(mode:RunMode,workout:Workout,readiness:Readiness,minutes:Int=0,openPath:Boolean=false,tempoConfirmation:String?=null,beltIntent:BeltIntent?=null){
         if(storageError!=null){notice=storageError;return}
         val perms=buildList{add(Manifest.permission.POST_NOTIFICATIONS);if(mode==RunMode.OUTDOOR){add(Manifest.permission.ACCESS_FINE_LOCATION);add(Manifest.permission.ACCESS_COARSE_LOCATION)};if(profile.sensorAddress!=null){add(Manifest.permission.BLUETOOTH_CONNECT);add(Manifest.permission.BLUETOOTH_SCAN)}}.toTypedArray()
         request(perms){
             if(mode==RunMode.OUTDOOR&&context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)notice="Für Outdoor-Aufzeichnung bitte präzisen Standort erlauben. Laufband ist ohne GPS möglich."
-            else runCatching{context.startForegroundService(Intent(context,RunService::class.java).setAction(RunService.START).putExtra("mode",mode.name).putExtra("workout",workout.name).putExtra("readiness",readiness.name).putExtra(RunService.CONFIRMED_MINUTES,minutes).putExtra(RunService.OPEN_PATH,openPath).putExtra(RunService.TEMPO_CONFIRMATION,tempoConfirmation))}.onFailure{notice="Lauf konnte nicht starten: ${it.message}"}
+            else runCatching{context.startForegroundService(Intent(context,RunService::class.java).setAction(RunService.START).putExtra("mode",mode.name).putExtra("workout",workout.name).putExtra("readiness",readiness.name).putExtra(RunService.CONFIRMED_MINUTES,minutes).putExtra(RunService.OPEN_PATH,openPath).putExtra(RunService.TEMPO_CONFIRMATION,tempoConfirmation).putExtra(RunService.BELT_INTENT,beltIntent?.name))}.onFailure{notice="Lauf konnte nicht starten: ${it.message}"}
         }
     }
     Scaffold(containerColor=Ink,bottomBar={if(active==null&&detailId==null&&!privacy)NavigationBar(containerColor=Ink,tonalElevation=0.dp){
@@ -121,7 +121,7 @@ class MainActivity:ComponentActivity(){
                 privacy->PrivacyScreen{privacy=false}
                 active!=null->ActiveScreen(active!!,profile,onConnect=::connectSensor)
                 detailId!=null->{val r=runs.find{it.id==detailId};if(r==null)LaunchedEffect(detailId){detailId=null}else DetailScreen(r,profile,onBack={detailId=null},onNotice={notice=it})}
-                tab==0->Home(profile,runs,onStart={m,w,r->start(m,w,r)},onConnect=::connectSensor,onProfile={tab=3},onTempoStart=::start)
+                tab==0->Home(profile,runs,onStart={m,w,r->start(m,w,r)},onConnect=::connectSensor,onProfile={tab=3},onTempoStart={m,w,r,min,path,token->start(m,w,r,min,path,token)},onBeltStart={w,r,intent,min,token->start(RunMode.TREADMILL,w,r,min,false,token,intent)})
                 tab==1->History(runs){detailId=it.id}
                 tab==2->ProgressScreen(runs,profile)
                 else->ProfileScreen(profile,onSave={p->scope.launch{runCatching{repo.setProfile(p)}.onSuccess{notice="Profil gespeichert"}.onFailure{notice="Profil konnte nicht gespeichert werden"}}},onConnect=::connectSensor,onHealth=::healthConnect,onPrivacy={privacy=true})
@@ -145,12 +145,17 @@ class MainActivity:ComponentActivity(){
 fun localDate(time:Long)=Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
 fun dateText(time:Long)=Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE, d. MMM · HH:mm",Locale.GERMANY))
 fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minusDays(offset*7L).plusDays(1);val start=end.minusDays(7);return runs.filter{val d=localDate(it.started);!d.isBefore(start)&&d.isBefore(end)}}
-@Composable fun Home(profile:Profile,runs:List<Run>,onStart:(RunMode,Workout,Readiness)->Unit,onConnect:()->Unit,onProfile:()->Unit,onTempoStart:((RunMode,Workout,Readiness,Int,Boolean,String)->Unit)?=null){
+@Composable fun Home(profile:Profile,runs:List<Run>,onStart:(RunMode,Workout,Readiness)->Unit,onConnect:()->Unit,onProfile:()->Unit,onTempoStart:((RunMode,Workout,Readiness,Int,Boolean,String)->Unit)?=null,
+    onBeltStart:((Workout,Readiness,BeltIntent,Int,String?)->Unit)?=null){
     var mode by rememberSaveable{mutableStateOf(RunMode.OUTDOOR)};var workout by rememberSaveable{mutableStateOf(Workout.EASY)}
     var readiness by rememberSaveable{mutableStateOf(Readiness.READY)}
+    var beltIntent by rememberSaveable { mutableStateOf(BeltIntent.FREE) }
+    var beltWorkout by rememberSaveable { mutableStateOf(Workout.EASY) }
+    val treadmill = mode == RunMode.TREADMILL
+    val selectedWorkout = if (treadmill) beltWorkout else workout
     val recent=weekRuns(runs)
-    val planning = remember(profile, runs, mode, readiness) {
-        WorkoutPlanning(profile, runs, mode, readiness, System.currentTimeMillis())
+    val planning = remember(profile, runs, mode, readiness, beltIntent) {
+        WorkoutPlanning(profile, runs, mode, readiness, System.currentTimeMillis(), beltIntent.takeIf { treadmill })
     }
     val plan = planning.day
     val learning = planning.learning
@@ -159,8 +164,8 @@ fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minu
     var confirmedMinutes by rememberSaveable { mutableStateOf("30") }
     var openPath by rememberSaveable { mutableStateOf(false) }
     val startMinutes=confirmedMinutes.toIntOrNull()?.takeIf { it in WorkoutPlanning.tempoMinutes }
-    val preview=remember(planning,workout,startMinutes,openPath) {
-        planning.preview(workout, startMinutes, openPath)
+    val preview=remember(planning,selectedWorkout,startMinutes,openPath) {
+        planning.preview(selectedWorkout, startMinutes, openPath)
     }
     val tempoConfirmation = preview.tempoConfirmation
     val tempoDuration = preview.seconds?.let { "${it / 60}′ geplant" } ?: "Dauer wählen"
@@ -189,6 +194,53 @@ fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minu
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Readiness.entries.take(2).forEach{r->FilterChip(selected=readiness==r,onClick={readiness=r},label={Text(r.label,fontSize=12.sp)})}}
             }
             Eyebrow(if(plan.restRecommended)"Heute ist Erholung empfohlen"else "Heute laufen")
+            if (treadmill) {
+                val goal = Metrics.km(profile.goalKm * 1000).trimEnd('0').trimEnd(',')
+                val options = listOf(
+                    Workout.EASY to BeltIntent.FREE, Workout.EASY to BeltIntent.FOUNDATION,
+                    Workout.INTERVALS to BeltIntent.TEMPO, Workout.LONG to BeltIntent.FOUNDATION,
+                    Workout.BASELINE to BeltIntent.FOUNDATION
+                )
+                options.forEach { (w, intent) ->
+                    val selected = beltWorkout == w && beltIntent == intent
+                    val title = when (w) {
+                        Workout.INTERVALS -> "Tempo für $goal km üben"
+                        Workout.EASY -> intent.label
+                        else -> w.label
+                    }
+                    val description = when {
+                        w == Workout.INTERVALS -> if (w in planning.available) "Kontrolliert zügige Abschnitte mit Erholung." else planning.tempoAdvice
+                        w == Workout.LONG -> "Etwa ${plan.longMinutes} Minuten als Orientierung."
+                        w == Workout.BASELINE -> "20 Minuten gleichmäßig laufen, danach locker auslaufen."
+                        intent == BeltIntent.FREE -> "Du bestimmst Tempo und Dauer. Du hörst Strecke und Puls."
+                        else -> "Eine kurze Aufgabe für deine Grundlagenausdauer."
+                    }
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                        .background(if (selected) Lime.copy(alpha = .1f) else Panel)
+                        .clickable { beltWorkout = w; beltIntent = intent }.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected, onClick = { beltWorkout = w; beltIntent = intent })
+                        Column {
+                            Text(title, fontWeight = FontWeight.SemiBold)
+                            Text(description, color = Muted, fontSize = 12.sp)
+                        }
+                    }
+                }
+                Text("Mit ruhigen Läufen übst du, Belastung länger zu halten. Für dein Zeitziel kannst du zusätzlich kontrolliert zügige Abschnitte wählen.",
+                    color = Muted, fontSize = 13.sp)
+                if (beltIntent == BeltIntent.FOUNDATION) preview.missions.firstOrNull()?.let { mission ->
+                    CardBlock {
+                        Text(mission.title, color = Lime)
+                        Text(mission.beltPurpose())
+                        val duration = when {
+                            selectedWorkout == Workout.BASELINE -> "20 Minuten gleichmäßig · danach locker auslaufen"
+                            mission.seconds > 0 -> "${mission.seconds / 60} Minuten Aufgabe · danach frei"
+                            else -> "1 km Aufgabe · danach frei"
+                        }
+                        Text("5 Minuten ankommen · $duration", color = Muted, fontSize = 13.sp)
+                    }
+                }
+            } else {
             Text("Dein Coach begleitet die Runde mit einer kleinen Aufgabe und passenden Vergleichen. Du entscheidest, wann du fertig bist.",color=Muted,fontSize=13.sp,lineHeight=20.sp)
             planning.available.forEach{w->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if(workout==w)Lime.copy(alpha=.10f)else Panel).clickable{workout=w}.padding(16.dp),verticalAlignment=Alignment.CenterVertically){
@@ -199,15 +251,16 @@ fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minu
             CardBlock {
                 Text(preview.title,fontWeight=FontWeight.SemiBold,color=Lime)
                 Text(if(workout==Workout.INTERVALS && !preview.intense) "Wähle eine Dauer für die Tempoaufgabe."
-                    else "${preview.warmup/60} Minuten ankommen, dann ${preview.missions.first().title.lowercase()}.",color=Muted,fontSize=13.sp)
+                    else "${preview.warmup/60} Minuten ankommen, dann ${preview.missions.firstOrNull()?.title?.lowercase().orEmpty()}.",color=Muted,fontSize=13.sp)
                 if(workout==Workout.LONG) Text(workoutExplanation(workout,plan),color=Muted,fontSize=13.sp)
                 if(workout!=Workout.INTERVALS && preview.missions.size>1) Text("Wenn Zeit bleibt: mit Reserve ins Ziel.",color=Muted,fontSize=12.sp)
+            }
             }
         }
         SensorCard(onConnect)
         if(mode==RunMode.TREADMILL)CardBlock{
             Text("Dein Laufband gibt das Tempo vor",fontWeight=FontWeight.SemiBold)
-            Text("Trag beim Laufen Tempo und Steigung ein, auch 0 %. Mit einem Pulssensor begleitet dich der Coach nach Belastung. Am Ende kannst du die Distanz korrigieren.",color=Muted,fontSize=13.sp)
+            Text("Trag dein Bandtempo ein und passe die Steigung bei Bedarf an. Am Ende kannst du die Distanz korrigieren.",color=Muted,fontSize=13.sp)
         }
         if(profile.estimated)Text("Pulszonen sind noch geschätzt. Mit ${profile.age} Jahren sagt eine Formel nicht, wo deine persönliche Zone 2 liegt. Gemessene Grenzen kannst du im Profil hinterlegen.",color=Muted,fontSize=12.sp,lineHeight=19.sp)
         TextButton(onClick=onProfile){Text("Pulszonen & Audio einstellen")}
@@ -215,9 +268,14 @@ fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minu
             readiness==Readiness.UNWELL,{readiness=if(it)Readiness.UNWELL else Readiness.READY})
     }}
     Column(Modifier.fillMaxWidth().background(Ink).padding(horizontal=24.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-        Text("${workout.label} · ${if(workout==Workout.INTERVALS) tempoDuration else plan.durationLabel(workout)}",fontSize=12.sp,color=Muted,modifier=Modifier.align(Alignment.CenterHorizontally))
-        FullButton("${mode.label} starten",Icons.Outlined.PlayArrow){
-            if(workout==Workout.INTERVALS && onTempoStart!=null) confirmTempo=true else onStart(mode,workout,readiness)
+        Text("${if(treadmill && selectedWorkout == Workout.EASY) beltIntent.label else selectedWorkout.label} · ${if(selectedWorkout==Workout.INTERVALS) tempoDuration else plan.durationLabel(selectedWorkout)}",fontSize=12.sp,color=Muted,modifier=Modifier.align(Alignment.CenterHorizontally))
+        FullButton("${mode.label} starten",Icons.Outlined.PlayArrow,
+            enabled = selectedWorkout != Workout.INTERVALS || selectedWorkout in planning.available){
+            when {
+                selectedWorkout == Workout.INTERVALS && (onTempoStart != null || onBeltStart != null) -> confirmTempo = true
+                treadmill && onBeltStart != null -> onBeltStart(selectedWorkout, readiness, beltIntent, 0, null)
+                else -> onStart(mode, selectedWorkout, readiness)
+            }
         }
     }
     }
@@ -227,12 +285,20 @@ fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minu
         text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
             Field("Geplante Minuten · ${WorkoutPlanning.tempoMinutes.first}–${WorkoutPlanning.tempoMinutes.last}",confirmedMinutes,{confirmedMinutes=it})
             if(mode==RunMode.OUTDOOR) Toggle("Freier, übersichtlicher Abschnitt", "Damit sind kurze Steigerungen wählbar.", openPath, {openPath=it})
-            Text(if(preview.intense) "${preview.missions.first().title} nach dem Aufwärmen. Danach mindestens fünf Minuten ruhig."
+            if (treadmill && preview.intense) {
+                val mission = preview.missions.single()
+                val phases = mission.phases(preview.extraRepetitions)
+                val target = BeltSpeed.text(preview.tempoPace?.toDouble())
+                Text("${mission.title} · 5 Minuten ankommen")
+                Text(phases.joinToString(" · ") { "${it.seconds} s ${if (it.fast) "zügig" else "locker"}" })
+                target?.let { Text("Zügig bei etwa $it auf ebener Einstellung. Danach mindestens fünf Minuten locker auslaufen.") }
+            } else Text(if(preview.intense) "${preview.missions.first().title} nach dem Aufwärmen. Danach mindestens fünf Minuten ruhig."
                 else "Für eine Tempoaufgabe fehlen Zeit oder geeignete Referenzdaten.")
         }},
         confirmButton={TextButton(enabled=tempoConfirmation!=null && startMinutes!=null,onClick={
             confirmTempo=false
-            onTempoStart?.invoke(mode,workout,readiness,startMinutes!!,openPath,tempoConfirmation!!)
+            if (treadmill && onBeltStart != null) onBeltStart(selectedWorkout, readiness, BeltIntent.TEMPO, startMinutes!!, tempoConfirmation)
+            else onTempoStart?.invoke(mode, selectedWorkout, readiness, startMinutes!!, openPath, tempoConfirmation!!)
         }){Text("Tempoeinheit starten")}},
         dismissButton={TextButton(onClick={confirmTempo=false}){Text("Zurück")}}
     )
@@ -284,15 +350,12 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
     val message by Live.message.collectAsStateWithLifecycle();val gps by Live.gps.collectAsStateWithLifecycle();val speed by Live.beltSpeed.collectAsStateWithLifecycle();val audio by Live.audioStatus.collectAsStateWithLifecycle()
     val grade by Live.beltGrade.collectAsStateWithLifecycle()
     val reviewing by Live.reviewing.collectAsStateWithLifecycle()
-    var dialSelected by rememberSaveable(run.id) { mutableStateOf(false) }
     var now by remember{mutableLongStateOf(System.currentTimeMillis())};LaunchedEffect(Unit){while(true){now=RunService.instance?.timeNow()?:System.currentTimeMillis();delay(1000)}}
     val hr=Metrics.freshHr(run.pulses,maxOf(now,RunService.instance?.timeNow()?:System.currentTimeMillis()))
     val treadmill = run.mode == RunMode.TREADMILL
     val session = run.sessionPlan
     val attempt = run.missionAttempts.lastOrNull()
     val active = attempt?.takeIf { it.state == MissionState.ACTIVE }
-    val dialAvailable = treadmill && active == null
-    val showDial = dialAvailable && dialSelected
     val target = session?.pulseTarget
     val orientation = target ?: PulseTarget(run.zoneBounds[1], run.zoneBounds[2] - 1, session?.source ?: LearningEvaluator.source(profile))
     val (phase, previous) = when {
@@ -313,33 +376,29 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
     val pace = Metrics.pace(Metrics.recentPace(run.motion,run.activeSeconds))
     fun command(action:String){context.startService(Intent(context,RunService::class.java).setAction(action))}
     Page{
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Eyebrow(if(autoPaused)"AUTO-PAUSE"else if(paused)"PAUSE"else "LIVE · ${run.mode.label}",Lime);Text(run.workout.label,color=Muted,fontSize=12.sp)}
-        if (dialAvailable) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !dialSelected, onClick = { dialSelected = false }, label = { Text("Übersicht") })
-            FilterChip(selected = dialSelected, onClick = { dialSelected = true }, label = { Text("Pulsanzeige") })
-        }
-        if (showDial) {
-            PulseDial(hr, orientation, run.zoneBounds)
-            Row(Modifier.fillMaxWidth()) {
-                Stat(Metrics.km(run.meters), "km · geschätzt")
-                Stat(pace, "min/km · letzte 60 s")
-                Stat(Metrics.duration(run.activeSeconds), "aktive Zeit")
-            }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Eyebrow(if(autoPaused)"AUTO-PAUSE"else if(paused)"PAUSE"else "LIVE · ${run.mode.label}",Lime);Text(run.workoutLabel(),color=Muted,fontSize=12.sp)}
+        if (treadmill) {
+            TreadmillMetrics(run, hr, orientation, speed)
+            TreadmillTaskCard(run, hr, paused || reviewing || saving, onSkip = { command(RunService.SKIP_MISSION) },
+                onStart = { offer ->
+                    context.startService(Intent(context, RunService::class.java).setAction(RunService.START_BELT_OFFER)
+                        .putExtra(RunService.BELT_OFFER_MISSION, offer.mission.name)
+                        .putExtra(RunService.BELT_OFFER_PACE, offer.pace))
+                })
         } else {
             Column{Text(Metrics.km(run.meters),fontSize=84.sp,fontWeight=FontWeight.Medium,letterSpacing=(-4).sp);Text(if(treadmill)"Kilometer · aus km/h geschätzt" else "Kilometer",color=Muted)}
             Row(Modifier.fillMaxWidth()){Stat(pace,"min/km · letzte 60 s");Stat(Metrics.duration(run.activeSeconds),"aktive Zeit");Stat(hr?.toString()?:"—","Puls · bpm",Peach)}
         }
-        CardBlock{
+        if (!treadmill) CardBlock{
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Eyebrow(phase?.name?:"Training abgeschlossen",Lime);Text(phase?.let{if(it.duration==0)"Offen"else Metrics.duration((previous+it.duration-run.activeSeconds).coerceAtLeast(0.0))}?:"✓",color=Lime)}
             if(phase!=null&&phase.duration>0)LinearProgressIndicator(progress={((run.activeSeconds-previous)/phase.duration).toFloat().coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth(),color=Lime,trackColor=Ink)
             Text(message,fontSize=18.sp,lineHeight=26.sp)
             if(hr==null)Text("Kein frischer, stabiler Puls · keine Aufforderung zur Temposteigerung",color=Peach,fontSize=12.sp)
-            else if (!showDial) Text("${pulseZoneLabel(hr, run.zoneBounds)} · ${session?.source?.label ?: if(profile.estimated)"geschätzte Grenzen"else "deine Grenzen"}",color=Muted,fontSize=12.sp)
-            if (treadmill && !showDial && phase?.intense != true) Text("Locker · ${orientation.low}–${orientation.high} bpm · ${orientation.source.label}",color=Lime,fontSize=12.sp)
+            else Text("${pulseZoneLabel(hr, run.zoneBounds)} · ${session?.source?.label ?: if(profile.estimated)"geschätzte Grenzen"else "deine Grenzen"}",color=Muted,fontSize=12.sp)
         }
         if(treadmill){
             TreadmillControls(speed, grade, enabled = !saving && !reviewing,
-                onSpeed = { RunService.instance?.speed(it) }, onGrade = { RunService.instance?.grade(it) })
+                onSpeed = { RunService.instance?.speed(it) }, onSpeedStep = { RunService.instance?.adjustSpeed(it) }, onGrade = { RunService.instance?.grade(it) })
         }else{
             val hill = run.motion.lastOrNull()?.takeIf { run.activeSeconds - it.elapsed < 10 }?.grade
             Text(if (hill == null) gps else "$gps · Gelände ${"%+.0f".format(Locale.GERMANY, hill)} %",color=Muted,fontSize=12.sp)
@@ -348,7 +407,7 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
                 RouteZoneLegend()
             }
         }
-        session?.let { session ->
+        session?.takeUnless { treadmill }?.let { session ->
             CardBlock {
                 Eyebrow(session.title,Lime)
                 Text(attempt?.id?.title ?: session.missions.first().title,fontWeight=FontWeight.SemiBold)
@@ -464,7 +523,7 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
     }
 }
 @Composable fun History(runs:List<Run>,onOpen:(Run)->Unit){Page{
-    Heading("Deine Läufe.","Jede Runde zählt. Alles bleibt auf deinem Telefon.")
+    Heading("Deine Läufe.","Alles bleibt auf deinem Telefon.")
     if(runs.isEmpty())EmptyState(Icons.Outlined.Route,"Hier beginnt deine Geschichte","Nach deinem ersten Lauf findest du hier Strecke, Puls, Karte und deine Notizen.")
     else runs.groupBy{localDate(it.started).with(java.time.DayOfWeek.MONDAY)}.forEach{(week,items)->
         Eyebrow("Woche ab ${week.format(DateTimeFormatter.ofPattern("dd.MM."))} · ${Metrics.km(items.sumOf{it.distance})} km")
@@ -473,7 +532,7 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
 }}
 @Composable fun RunRow(run:Run,onOpen:()->Unit){CardBlock(Modifier.clickable(onClick=onOpen)){
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Eyebrow(run.mode.label);Icon(Icons.Outlined.NorthEast,null,tint=Lime,modifier=Modifier.size(18.dp))}
-    Text(run.workout.label,fontSize=19.sp,fontWeight=FontWeight.SemiBold);Text(dateText(run.started),color=Muted,fontSize=12.sp)
+    Text(run.workoutLabel(),fontSize=19.sp,fontWeight=FontWeight.SemiBold);Text(dateText(run.started),color=Muted,fontSize=12.sp)
     Row(Modifier.fillMaxWidth()){Stat(Metrics.km(run.distance),"km",Lime);Stat(Metrics.pace(run.pace),"min/km");Stat(run.averageHr?.toString()?:"—","Ø bpm")}
     run.cooldown?.score?.let{Text("Cooldown $it / 100 · Pulsabfall ${run.cooldown.dropBpm} bpm",color=Muted,fontSize=12.sp)}
 }}
@@ -493,7 +552,7 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
     val gpx=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")){uri->if(uri!=null)scope.launch{runCatching{withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(gpx(run).toByteArray())}?:error("Datei nicht geöffnet")}}.onSuccess{onNotice("GPS-Track exportiert")}.onFailure{onNotice("GPX-Export fehlgeschlagen")}}}
     Page{
         TextButton(onClick=onBack,contentPadding=PaddingValues(0.dp)){Icon(Icons.Outlined.ArrowBack,null);Spacer(Modifier.width(6.dp));Text("Alle Läufe")}
-        Heading(run.workout.label,dateText(run.started))
+        Heading(run.workoutLabel(),dateText(run.started))
         if(run.recovered)Text("Unterbrochene Aufzeichnung gerettet. Werte reichen bis zum letzten Sicherungspunkt.",color=Peach)
         Row(Modifier.fillMaxWidth()){Stat(Metrics.km(run.distance),"Kilometer",Lime);Stat(Metrics.duration(run.activeSeconds),"aktive Zeit");Stat(Metrics.pace(run.pace),"Ø min/km")}
         if(run.mode==RunMode.TREADMILL)Text(if(run.correctedMeters==null)"Distanz aus eingegebenem Laufbandtempo geschätzt · Endwert bitte prüfen"else "Distanz manuell vom Laufband übernommen",color=Muted,fontSize=12.sp)
@@ -521,7 +580,7 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
             Text("Tagesform: ${Readiness.entries.firstOrNull{it.name==run.readiness}?.label?:"Unbekannt"}",color=Muted,fontSize=12.sp)
             if(run.coachMission.isNotBlank())Text(run.coachMission,color=Lime,fontSize=14.sp)
             if(run.coachOutcome.isNotBlank())Text(run.coachOutcome,color=Muted,fontSize=13.sp)
-            Text(if(run.openEnded)"Offene Runde · du bestimmst das Ende"else "${(run.plannedSeconds?:run.phases.sumOf{it.duration})/60} Minuten geplant",color=Muted,fontSize=12.sp)
+            Text(if(run.openEnded)if (run.mode == RunMode.TREADMILL) "Offener Lauf · du bestimmst das Ende" else "Offene Runde · du bestimmst das Ende"else "${(run.plannedSeconds?:run.phases.sumOf{it.duration})/60} Minuten geplant",color=Muted,fontSize=12.sp)
             run.coachEvents.filter{it.kind in setOf(CueKind.EFFORT,CueKind.RECOVERY,CueKind.PROGRESS)}.takeLast(3).forEach{
                 Text("${Metrics.duration(it.elapsed)} · ${it.text}",color=Muted,fontSize=12.sp)
             }
@@ -615,12 +674,13 @@ private fun RunSummaryCard(run: Run, summary: RunSummary, audioEnabled: Boolean)
     CardBlock {
         Eyebrow("Dein Lauf im Rückblick",Lime)
         Text("${Metrics.km(summary.distance)} km · ${Metrics.duration(summary.activeSeconds)} aktiv · ${Metrics.duration(summary.totalSeconds)} gesamt")
-        Text("Ø ${Metrics.pace(run.pace)} min/km",color=Muted,fontSize=13.sp)
+        val average = if (run.mode == RunMode.TREADMILL) BeltSpeed.text(run.pace) else "${Metrics.pace(run.pace)} min/km"
+        average?.let { Text("Ø $it", color = Muted, fontSize = 13.sp) }
         run.missionAttempts.filter { it.state.terminal }.forEach { attempt ->
             Text("${attempt.id.title} · ${attempt.state.label}",color=if(attempt.state==MissionState.SUCCEEDED)Lime else Cream)
             Text(attempt.result,color=Muted,fontSize=13.sp)
         }
-        summary.comparison?.let { comparison ->
+        if (run.mode != RunMode.TREADMILL) summary.comparison?.let { comparison ->
             Text("Vergleich vom ${dateText(comparison.referenceDate)}",fontWeight=FontWeight.SemiBold)
             Text(comparison.text(),color=Muted,fontSize=13.sp)
             Text("Pace ${Metrics.pace(comparison.previousPace)} → ${Metrics.pace(comparison.pace)} min/km · Puls ${comparison.previousHr.roundToInt()} → ${comparison.hr.roundToInt()} bpm",fontSize=13.sp)
@@ -631,11 +691,12 @@ private fun RunSummaryCard(run: Run, summary: RunSummary, audioEnabled: Boolean)
             else if(runs.any { it.id==comparison.referenceId && it.revision!=comparison.referenceRevision }) Text("Historischer Vergleich. Die Referenz wurde seither bearbeitet.",color=Muted,fontSize=12.sp)
             else if(summary.favorableRuns>=2) Text("Wiederholt günstige Werte gegenüber drei passenden Läufen.",color=Lime,fontSize=12.sp)
         } ?: Text(summary.comparisonReason,color=Muted,fontSize=13.sp)
-        if(summary.lastRound != null && summary.lastRound.id != summary.comparison?.referenceId) {
+        if(run.mode != RunMode.TREADMILL && summary.lastRound != null && summary.lastRound.id != summary.comparison?.referenceId) {
             val last = summary.lastRound
             Text("Letzter Lauf vom ${dateText(last.date)} · ${Metrics.km(last.distance)} km · ${Metrics.duration(last.active)} aktiv · ${Metrics.duration(last.total)} gesamt",
                 fontSize=12.sp,color=Muted)
         }
+        if (run.mode == RunMode.TREADMILL) BeltSummaryCards(summary, runs)
         summary.cooldownDrop?.let { drop ->
             Text("Pulsänderung nach 60 Sekunden: ${if(drop>0) "−$drop" else "+${-drop}"} bpm · ${summary.recovery.label}",color=Muted,fontSize=13.sp)
         }

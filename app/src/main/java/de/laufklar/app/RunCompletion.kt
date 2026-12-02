@@ -32,11 +32,11 @@ internal object RunCompletion {
         ), revision = run.revision + 1)
     }
 
-    fun complete(run: Run, history: List<Run>, wantsAudio: Boolean): CompletedRun {
+    fun complete(run: Run, history: List<Run>, wantsAudio: Boolean, profile: Profile? = null): CompletedRun {
         if (run.summary != null) return CompletedRun(run, null)
         check(run.ended != null && run.cooldown?.state != CooldownState.MEASURING)
         val speech = if (wantsAudio) SummarySpeech.ATTEMPTED else SummarySpeech.AVAILABLE
-        val summary = summarize(run, history, speech)
+        val summary = summarize(run, history, speech, profile)
         return CompletedRun(run.copy(summary = summary), summary.takeIf { wantsAudio })
     }
 
@@ -56,7 +56,7 @@ internal object RunCompletion {
         return complete(recovered, history, wantsAudio = false).run
     }
 
-    fun edit(run: Run, edits: RunEdits, history: List<Run>): Run {
+    fun edit(run: Run, edits: RunEdits, history: List<Run>, profile: Profile? = null): Run {
         val updated = run.copy(
             correctedMeters = edits.correctedMeters, note = edits.note.take(2000),
             unusualConditions = edits.unusualConditions,
@@ -69,9 +69,21 @@ internal object RunCompletion {
                     result = "Vier Steigerungen begleitet. Die Ausführung ist offen.")
             }
         )
-        return run.summary?.let { updated.copy(summary = summarize(updated, history, it.speech)) } ?: updated
+        return run.summary?.let { updated.copy(summary = summarize(updated, history, it.speech, profile)) } ?: updated
     }
 
-    private fun summarize(run: Run, history: List<Run>, speech: SummarySpeech) =
-        SummaryBuilder.build(run, history).copy(speech = speech)
+    fun refreshBeltSummary(run: Run, history: List<Run>, profile: Profile, force: Boolean = false): Run {
+        if (run.mode != RunMode.TREADMILL || run.ended == null || run.cooldown?.state == CooldownState.MEASURING) return run
+        val summary = run.summary ?: return if (run.recovered) run
+            else run.copy(summary = summarize(run, history, SummarySpeech.AVAILABLE, profile))
+        val match = summary.beltComparison
+        val changed = match != null && history.any { it.id == match.referenceId && it.revision != match.referenceRevision }
+        if (summary.version >= 2 && !changed && !force) return run
+        if (match != null && history.none { it.id == match.referenceId }) return run
+        val refreshed = summarize(run, history, summary.speech, profile)
+        return if (refreshed == summary) run else run.copy(summary = refreshed)
+    }
+
+    private fun summarize(run: Run, history: List<Run>, speech: SummarySpeech, profile: Profile?) =
+        SummaryBuilder.build(run, history, profile).copy(speech = speech)
 }

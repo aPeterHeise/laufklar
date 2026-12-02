@@ -48,7 +48,7 @@ data class Profile(
 data class TrackPoint(val time: Long, val elapsed: Double, val lat: Double, val lon: Double, val accuracy: Double, val segment: Int,
                       val altitude: Double? = null, val verticalAccuracy: Double? = null)
 data class Pulse(val time: Long, val elapsed: Double, val bpm: Int)
-data class Motion(val time: Long, val elapsed: Double, val meters: Double, val speed: Double?, val grade: Double? = null)
+data class Motion(val time: Long, val elapsed: Double, val meters: Double, val speed: Double?, val grade: Double? = null, val gradeOrigin: GradeOrigin? = null)
 data class PauseSpan(val from: Long, val until: Long)
 
 data class Run(
@@ -67,7 +67,8 @@ data class Run(
     val coachEvents: List<CoachEvent> = emptyList(),
     val sessionPlan: SessionPlan? = null, val missionAttempts: List<MissionAttempt> = emptyList(),
     val summary: RunSummary? = null,
-    val unusualConditions: Boolean = false
+    val unusualConditions: Boolean = false,
+    val beltWarmupDismissed: Boolean = false, val beltOffer: BeltOffer? = null
 ) {
     val distance get() = correctedMeters ?: meters
     val pace get() = if (distance >= 20 && activeSeconds > 0) activeSeconds * 1000 / distance else null

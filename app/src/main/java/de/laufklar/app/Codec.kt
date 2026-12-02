@@ -28,7 +28,7 @@ object Codec {
         put("seconds",r.activeSeconds); put("meters",r.meters); put("corrected",r.correctedMeters); put("bounds",JSONArray(r.zoneBounds)); put("estimated",r.estimatedZones)
         put("points",JSONArray(r.points.map{JSONArray(listOf(it.time,it.elapsed,it.lat,it.lon,it.accuracy,it.segment,it.altitude,it.verticalAccuracy))}))
         put("pulses",JSONArray(r.pulses.map{JSONArray(listOf(it.time,it.elapsed,it.bpm))}))
-        put("motion",JSONArray(r.motion.map{JSONArray(listOf(it.time,it.elapsed,it.meters,it.speed,it.grade))}))
+        put("motion",JSONArray(r.motion.map{JSONArray(listOf(it.time,it.elapsed,it.meters,it.speed,it.grade,it.gradeOrigin?.name))}))
         put("pauses",JSONArray(r.pauses.map{JSONArray(listOf(it.from,it.until))}))
         put("phases",JSONArray(r.phases.map{JSONArray(listOf(it.name,it.duration,it.intense))}));put("targetPace",r.targetPace);put("reason",r.coachReason);put("readiness",r.readiness)
         put("note",r.note); put("export",r.exportStatus); put("revision",r.revision); put("exportedRevision",r.exportedRevision); put("recovered",r.recovered)
@@ -40,6 +40,7 @@ object Codec {
         put("missionAttempts",JSONArray(r.missionAttempts.map(CoachingCodec::attempt)))
         put("summary",r.summary?.let(CoachingCodec::summary))
         put("unusualConditions",r.unusualConditions)
+        if (r.beltWarmupDismissed) put("beltWarmupDismissed", true)
         r.cooldown?.let { c -> put("cooldown",JSONObject().apply {
             put("start",c.started);put("end",c.ended);put("startBpm",c.startBpm);put("rest",c.restingHr);put("state",c.state.name)
             put("pulses",JSONArray(c.pulses.map { JSONArray(listOf(it.time,it.bpm)) }))
@@ -52,7 +53,7 @@ object Codec {
         mode=RunMode.valueOf(j.getString("mode")),workout=Workout.valueOf(j.getString("workout")),activeSeconds=j.getDouble("seconds"),meters=j.getDouble("meters"),correctedMeters=if(j.has("corrected"))j.getDouble("corrected")else null,
         zoneBounds=j.getJSONArray("bounds").let{a->List(a.length()){a.getInt(it)}}, estimatedZones=j.optBoolean("estimated",true),
         points=array(j,"points"){TrackPoint(it.getLong(0),it.getDouble(1),it.getDouble(2),it.getDouble(3),it.getDouble(4),it.getInt(5),it.optionalDouble(6),it.optionalDouble(7))},
-        pulses=array(j,"pulses"){Pulse(it.getLong(0),it.getDouble(1),it.getInt(2))},motion=array(j,"motion"){Motion(it.getLong(0),it.getDouble(1),it.getDouble(2),it.optionalDouble(3),it.optionalDouble(4))},
+        pulses=array(j,"pulses"){Pulse(it.getLong(0),it.getDouble(1),it.getInt(2))},motion=array(j,"motion"){Motion(it.getLong(0),it.getDouble(1),it.getDouble(2),it.optionalDouble(3),it.optionalDouble(4), if (it.isNull(5)) null else GradeOrigin.entries.firstOrNull { origin -> origin.name == it.getString(5) })},
         pauses=array(j,"pauses"){PauseSpan(it.getLong(0),it.getLong(1))},note=j.optString("note"),exportStatus=j.optString("export","Noch nicht geteilt"),revision=j.optLong("revision",1),exportedRevision=j.optLong("exportedRevision",0),recovered=j.optBoolean("recovered"), phases=array(j,"phases"){Phase(it.getString(0),it.getInt(1),it.getBoolean(2))},targetPace=j.optInt("targetPace",345),coachReason=j.optString("reason"),readiness=j.optString("readiness","READY"),
         openEnded=j.optBoolean("openEnded"),plannedSeconds=if(j.has("plannedSeconds"))j.getInt("plannedSeconds")else null,
         coachMission=j.optString("coachMission"),coachOutcome=j.optString("coachOutcome"),referenceRunId=j.optString("referenceRunId").takeIf{it.isNotBlank()},
@@ -61,7 +62,7 @@ object Codec {
         sessionPlan=j.optJSONObject("sessionPlan")?.let(CoachingCodec::session),
         missionAttempts=j.items("missionAttempts"){a,i->CoachingCodec.attempt(a.getJSONObject(i))},
         summary=j.optJSONObject("summary")?.let(CoachingCodec::summary),
-        unusualConditions=j.optBoolean("unusualConditions"),
+        unusualConditions=j.optBoolean("unusualConditions"), beltWarmupDismissed=j.optBoolean("beltWarmupDismissed"),
         cooldown=j.optJSONObject("cooldown")?.let { c -> Cooldown(
             started=c.getLong("start"),startBpm=c.getInt("startBpm"),restingHr=if(c.has("rest"))c.getInt("rest")else null,
             ended=if(c.has("end"))c.getLong("end")else null,state=CooldownState.valueOf(c.getString("state")),

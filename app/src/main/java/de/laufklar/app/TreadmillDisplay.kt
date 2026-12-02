@@ -1,6 +1,21 @@
 package de.laufklar.app
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.launch
+import kotlin.math.ceil
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -22,40 +37,45 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @Composable
-fun TreadmillControls(speed: Double, grade: Double?, enabled: Boolean, onSpeed: (Double) -> Unit, onGrade: (Double) -> Unit) {
+fun TreadmillControls(speed: Double, grade: Double?, enabled: Boolean, onSpeed: (Double) -> Unit,
+                      onSpeedStep: (Int) -> Unit, onGrade: (Double) -> Unit) {
     CardBlock {
-        BeltControl("Tempo", "km/h", speed, 0.0..25.0, enabled, 64, onSpeed)
+        BeltControl("Tempo", "km/h", speed, 0.0..25.0, enabled, onSpeedStep, onSpeed)
         HorizontalDivider(color = Muted.copy(alpha = .2f))
-        BeltControl("Steigung", "%", grade, Grade.MIN_BELT..Grade.MAX_BELT, enabled, 54, onGrade)
+        BeltControl("Steigung", "%", grade, Grade.MIN_BELT..Grade.MAX_BELT, enabled, null, onGrade)
     }
 }
 
 @Composable
 private fun BeltControl(label: String, unit: String, value: Double?, range: ClosedFloatingPointRange<Double>,
-                        enabled: Boolean, stepSize: Int, onChange: (Double) -> Unit) {
+                        enabled: Boolean, speedStep: ((Int) -> Unit)?, onChange: (Double) -> Unit) {
     var editing by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
-    fun step(by: Double) = (((value ?: 0.0) + by).coerceIn(range) * 10).roundToInt() / 10.0
+    fun step(by: Double) = ((value ?: 0.0) + by).coerceIn(range)
     Eyebrow(label)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedIconButton(
-            onClick = { onChange(step(-.5)) }, enabled = enabled && (value == null || value > range.start),
-            modifier = Modifier.size(stepSize.dp)
-        ) { Icon(Icons.Outlined.Remove, "$label minus 0,5 $unit", Modifier.size(28.dp)) }
+        val editable = enabled && !editing
+        if (speedStep != null) SpeedStep(-1, editable && (value ?: 0.0) > range.start, { speedStep(-1) })
+        else OutlinedIconButton(onClick = { onChange(step(-.5)) }, enabled = editable && (value ?: 0.0) > range.start,
+            modifier = Modifier.size(54.dp)) { Icon(Icons.Outlined.Remove, "Steigung um 0,5 Prozentpunkte senken") }
         TextButton(onClick = { input = value?.let(::beltNumber).orEmpty(); editing = true }, enabled = enabled,
             modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
-            Text(value?.let { "${beltNumber(it)} $unit" } ?: "Eingeben", fontSize = if (value == null) 17.sp else 26.sp)
+            Text(value?.let { "${if (unit == "%" && it == 0.0) "0" else beltNumber(it)} $unit" } ?: "Eingeben",
+                fontSize = 21.sp)
         }
-        OutlinedIconButton(
-            onClick = { onChange(step(.5)) }, enabled = enabled && (value == null || value < range.endInclusive),
-            modifier = Modifier.size(stepSize.dp)
-        ) { Icon(Icons.Outlined.Add, "$label plus 0,5 $unit", Modifier.size(28.dp)) }
+        if (speedStep != null) SpeedStep(1, editable && (value ?: 0.0) < range.endInclusive, { speedStep(1) })
+        else OutlinedIconButton(onClick = { onChange(step(.5)) }, enabled = editable && (value ?: 0.0) < range.endInclusive,
+            modifier = Modifier.size(54.dp)) { Icon(Icons.Outlined.Add, "Steigung um 0,5 Prozentpunkte erhöhen") }
     }
-    if (value == null) TextButton(onClick = { onChange(0.0) }, enabled = enabled) { Text("0 % übernehmen") }
     if (editing) {
         val entered = input.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it in range }
         AlertDialog(onDismissRequest = { editing = false }, title = { Text("$label am Laufband") },
-            text = { Field("$unit (${range.start.toInt()} bis ${range.endInclusive.toInt()})", input, { input = it }) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field("$unit (${range.start.toInt()} bis ${range.endInclusive.toInt()})", input, { input = it })
+                    if (input.isNotBlank() && entered == null) Text("Gib eine Zahl innerhalb des angezeigten Bereichs ein.", color = Peach)
+                }
+            },
             confirmButton = {
                 TextButton(onClick = { entered?.let(onChange); editing = false }, enabled = entered != null && enabled) {
                     Text("Übernehmen")
@@ -64,10 +84,192 @@ private fun BeltControl(label: String, unit: String, value: Double?, range: Clos
     }
 }
 
+@Composable
+private fun SpeedStep(direction: Int, enabled: Boolean, change: () -> Unit) {
+    val latest by rememberUpdatedState(change)
+    val shape = RoundedCornerShape(14.dp)
+    val label = if (direction > 0) "Tempo um 0,1 km/h erhöhen" else "Tempo um 0,1 km/h senken"
+    Box(Modifier.size(72.dp, 76.dp).background(Ink, shape).border(1.dp, Muted.copy(alpha = .5f), shape)
+        .semantics {
+            role = Role.Button
+            contentDescription = label
+            if (enabled) onClick { latest(); true } else disabled()
+        }
+        .onKeyEvent { event ->
+            if (enabled && event.type == KeyEventType.KeyUp &&
+                (event.key == Key.Enter || event.key == Key.Spacebar || event.key == Key.DirectionCenter)) {
+                latest()
+                true
+            } else false
+        }
+        .focusable(enabled)
+        .pointerInput(enabled) {
+            if (!enabled) return@pointerInput
+            awaitEachGesture {
+                awaitFirstDown().consume()
+                var finished = false
+                var wait = 450L
+                var repeated = false
+                while (!finished) {
+                    withTimeoutOrNull(wait) {
+                        val up = waitForUpOrCancellation()
+                        if (up != null) {
+                            up.consume()
+                            if (!repeated) latest()
+                        }
+                        finished = true
+                    }
+                    if (!finished) {
+                        latest()
+                        repeated = true
+                        wait = 160L
+                    }
+                }
+            }
+        }, contentAlignment = Alignment.Center) {
+        Icon(if (direction > 0) Icons.Outlined.Add else Icons.Outlined.Remove, null, Modifier.size(32.dp),
+            tint = if (enabled) Cream else Muted.copy(alpha = .45f))
+    }
+}
+
 private fun beltNumber(value: Double) = "%.1f".format(Locale.GERMANY, value)
 
+fun Run.workoutLabel(): String = when {
+    mode != RunMode.TREADMILL || workout != Workout.EASY -> workout.label
+    else -> sessionPlan?.beltIntent?.label ?: "Laufbandlauf"
+}
+
 @Composable
-fun PulseDial(hr: Int?, target: PulseTarget, bounds: List<Int>) {
+fun TreadmillMetrics(run: Run, hr: Int?, orientation: PulseTarget, speed: Double) {
+    key(run.id) {
+        val pager = rememberPagerState(pageCount = { 2 })
+        val scope = rememberCoroutineScope()
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Übersicht", "Puls").forEachIndexed { index, label ->
+                FilterChip(pager.currentPage == index, onClick = { scope.launch { pager.animateScrollToPage(index) } },
+                    label = { Text(label) })
+            }
+        }
+        HorizontalPager(pager, Modifier.fillMaxWidth().testTag("treadmill-metrics"), beyondViewportPageCount = 1, verticalAlignment = Alignment.Top) { page ->
+            val semantics = if (pager.currentPage == page) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
+            Column(Modifier.fillMaxWidth().then(semantics), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (page == 0) {
+                    Text("${Metrics.km(run.meters)} km", fontSize = 56.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Geschätzte Strecke", color = Muted)
+                    Row(Modifier.fillMaxWidth()) {
+                        Stat("${beltNumber(speed)} km/h", "Bandtempo")
+                        Stat(Metrics.duration(run.activeSeconds), "aktive Zeit")
+                        Stat(hr?.toString() ?: "—", "Puls · bpm", Peach)
+                    }
+                } else {
+                    PulseDial(hr, orientation, run.zoneBounds, beltTargetSource(run.sessionPlan, orientation))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TreadmillTaskCard(run: Run, hr: Int?, paused: Boolean, onSkip: () -> Unit, onStart: (BeltOffer) -> Unit) {
+    val session = run.sessionPlan
+    val attempt = run.missionAttempts.lastOrNull()
+    val active = attempt?.takeIf { it.state == MissionState.ACTIVE }
+    val warmup = session != null && !run.beltWarmupDismissed && run.activeSeconds < session.warmup
+    val waiting = attempt?.let { it.state == MissionState.PLANNED || it.state == MissionState.OFFERED } == true
+    val offer = run.beltOffer
+    var showOffer by androidx.compose.runtime.saveable.rememberSaveable(run.id) { mutableStateOf(false) }
+    LaunchedEffect(offer == null) { if (offer == null) showOffer = false }
+
+    CardBlock {
+        when {
+            warmup -> {
+                TimeRemaining("Ankommen", session.warmup - run.activeSeconds, session.warmup)
+                Text("Beginne in deinem eigenen Rhythmus.")
+            }
+            active != null -> {
+                Text(active.id.beltPurpose(), color = Muted, fontSize = 13.sp)
+                val elapsed = run.activeSeconds - (active.startedAt ?: run.activeSeconds)
+                val phases = active.id.phases(session?.extraRepetitions ?: 0)
+                val phase = phases.getOrNull(active.phase)
+                val meters = when (active.id) { MissionId.M01 -> 1000; MissionId.M05 -> 600; else -> null }
+                when {
+                    phase != null -> {
+                        val before = phases.take(active.phase).sumOf { it.seconds }
+                        TimeRemaining(if (phase.fast) "Zügig" else "Locker", before + phase.seconds - elapsed, phase.seconds)
+                        Text("${active.id.title} · Abschnitt ${active.phase + 1} von ${phases.size}")
+                        Text("Gesamt noch ${Metrics.duration((phases.sumOf { it.seconds } - elapsed).coerceAtLeast(0.0))}", color = Muted)
+                        if (phase.fast) BeltSpeed.text(session?.tempoPace?.toDouble()?.times(Grade.loadFactor(run.motion.lastOrNull()?.grade ?: 0.0)))
+                            ?.let { Text("Ziel etwa $it") }
+                    }
+                    meters != null -> {
+                        val remaining = (meters - (run.meters - (active.startedMeters ?: run.meters))).coerceAtLeast(0.0)
+                        Eyebrow("${active.id.title} · noch ${ceil(remaining).toInt()} m", Lime)
+                        RemainingBar(remaining, meters)
+                    }
+                    else -> {
+                        val duration = active.id.fixedSeconds(run)
+                        TimeRemaining(active.id.title, duration - elapsed, duration)
+                    }
+                }
+                if (!active.id.intense) {
+                    if (active.id == MissionId.M03) session?.pulseTarget?.let { Text("Richtwert bis ${it.high} bpm · ${beltTargetSource(session, it)}") }
+                    else BeltSpeed.text(active.pace)?.let { Text("Ziel etwa $it") }
+                }
+            }
+            waiting -> {
+                Eyebrow("Aufgabe vorgesehen", Lime)
+                Text(attempt.id.title)
+                Text(attempt.id.beltPurpose())
+                Text("Wir warten auf einen gleichmäßigen Abschnitt mit verwertbaren Messwerten.", color = Muted)
+            }
+            else -> {
+                Eyebrow(if ((session?.intense == true || run.workout == Workout.BASELINE) && attempt?.startedAt != null) "Locker auslaufen" else "Freies Laufen", Lime)
+                Text("Du bestimmst Tempo und Dauer.")
+                if (attempt?.state?.terminal == true) {
+                    Text(if (attempt.startedAt != null) "Aufgabe beendet. ${attempt.result}" else attempt.result, color = Muted)
+                    if (offer == null) Text("Für heute läuft keine weitere Aufgabe.", color = Muted, fontSize = 13.sp)
+                }
+            }
+        }
+        val target = session?.pulseTarget
+        if (target != null) {
+            Text("Locker · ${target.low}–${target.high} bpm · ${beltTargetSource(session, target)}", color = Lime, fontSize = 12.sp)
+            if (hr != null) Text(beltTargetPosition(hr, target), color = Muted, fontSize = 12.sp)
+        }
+        val zones = session?.source?.label
+        if (hr == null) Text("Kein frischer Puls", color = Muted, fontSize = 12.sp)
+        else Text("${pulseZoneLabel(hr, run.zoneBounds)}${zones?.let { " · $it" }.orEmpty()}", color = Muted, fontSize = 12.sp)
+        if (!paused && (warmup || waiting || active != null || offer != null)) {
+            if (offer != null) Button(onClick = { showOffer = true }) { Text("Noch eine Aufgabe") }
+            TextButton(onClick = onSkip) { Text(if (warmup && session.beltIntent == BeltIntent.FREE) "Ankommen ausblenden" else "Frei weiterlaufen") }
+        }
+    }
+    if (showOffer && offer != null && !paused) AlertDialog(
+        onDismissRequest = { showOffer = false },
+        title = { Text(offer.mission.title) },
+        text = {
+            Text("${offer.mission.beltPurpose()} Drei Minuten bei ungefähr ${BeltSpeed.text(offer.pace)}." +
+                if (offer.mission == MissionId.M03) " Richtwert bis ${session?.pulseTarget?.high} bpm." else "")
+        },
+        confirmButton = { Button(onClick = { showOffer = false; onStart(offer) }) { Text("Starten") } },
+        dismissButton = { TextButton(onClick = { showOffer = false; onSkip() }) { Text("Frei weiterlaufen") } }
+    )
+}
+
+@Composable
+private fun TimeRemaining(title: String, remaining: Double, total: Int) {
+    Eyebrow("$title · noch ${Metrics.duration(ceil(remaining.coerceAtLeast(0.0)))}", Lime)
+    RemainingBar(remaining, total)
+}
+
+@Composable
+private fun RemainingBar(remaining: Double, total: Int) {
+    LinearProgressIndicator(progress = { (remaining / total).toFloat().coerceIn(0f, 1f) },
+        modifier = Modifier.fillMaxWidth(), color = Lime, trackColor = Ink)
+}
+
+@Composable
+fun PulseDial(hr: Int?, target: PulseTarget, bounds: List<Int>, sourceLabel: String = target.source.label) {
     val minimum = minOf(bounds.first() - 10, target.low - 8)
     val maximum = maxOf(bounds.last() + 5, target.high + 8)
     fun angle(bpm: Int) = 180f + 180f * (bpm.coerceIn(minimum, maximum) - minimum) / (maximum - minimum)
@@ -101,11 +303,74 @@ fun PulseDial(hr: Int?, target: PulseTarget, bounds: List<Int>) {
             Text("${target.low}–${target.high} · locker", color = Lime, fontSize = 13.sp)
             Text("Zone 4 · Tempo", color = Peach, fontSize = 13.sp)
         }
-        Text(target.source.label, fontSize = 12.sp, color = Muted, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text(sourceLabel, fontSize = 12.sp, color = Muted, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
 fun pulseZoneLabel(hr: Int, bounds: List<Int>): String = when (val zone = Metrics.zone(hr, bounds)) {
     0 -> "Unter Zone 1"
     else -> "Zone $zone"
+}
+
+@Composable
+fun BeltSummaryCards(summary: RunSummary, history: List<Run>) {
+    fun signed(value: Int) = if (value >= 0) "+$value" else "−${-value}"
+    val previous = summary.lastRound
+    CardBlock {
+        Eyebrow(if (previous?.mode == RunMode.TREADMILL) "Letzter Laufbandlauf" else "Letzter gespeicherter Lauf", Lime)
+        if (previous == null) Text("Dein erster Laufbandlauf ist gespeichert.")
+        else {
+            Text(dateText(previous.date))
+            val distance = signed((summary.distance - previous.distance).roundToInt())
+            val difference = (summary.activeSeconds - previous.active).roundToInt()
+            val duration = (if (difference < 0) "−" else "+") + Metrics.duration(kotlin.math.abs(difference).toDouble())
+            Text("Strecke · ${Metrics.km(previous.distance)} → ${Metrics.km(summary.distance)} km · $distance m")
+            Text("Aktive Zeit · ${Metrics.duration(previous.active)} → ${Metrics.duration(summary.activeSeconds)} · $duration")
+        }
+    }
+    CardBlock {
+        Eyebrow("Pulseffizienz", Lime)
+        val match = summary.beltComparison
+        if (match == null) {
+            Text("Vergleich noch offen", fontWeight = FontWeight.SemiBold)
+            Text(summary.beltReason?.label ?: summary.comparisonReason, color = Muted)
+        } else {
+            val pulse = when {
+                kotlin.math.abs(match.delta) <= 3 -> "Ähnlicher Puls"
+                match.delta < 0 -> "Heute ${-match.delta} bpm niedriger"
+                else -> "Heute ${match.delta} bpm höher"
+            }
+            val title = when (match.kind) {
+                BeltMatch.EXACT -> "Index ${match.index} · $pulse"
+                BeltMatch.SHORT -> "Beobachtung bei gleichem Bandtempo"
+                BeltMatch.SIMILAR -> "Beobachtung bei ähnlichem Bandtempo"
+            }
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text("${match.previousHr.roundToInt()} → ${match.currentHr.roundToInt()} bpm · Vergleich vom ${dateText(match.date)}")
+            Text("${match.minutes} Minuten pro Lauf" + if (match.index != null) " · Vergleichslauf = 100" else "", color = Muted)
+            if (match.explanation != BeltComparisonReason.NONE) Text(match.explanation.label, color = Muted)
+            if (history.none { it.id == match.referenceId }) Text("Gespeicherter Vergleich. Der Referenzlauf fehlt im Verlauf.", color = Muted)
+            var showPairs by remember { mutableStateOf(match.pairs.size == 1) }
+            if (match.pairs.size > 1) {
+                val speeds = match.pairs.map { it.current.speedTenths }.sorted()
+                val grades = match.pairs.mapNotNull { it.current.section.stableGrade }.sorted()
+                Text("${BeltSpeed.display(speeds.first())}–${BeltSpeed.display(speeds.last())} km/h · ${grades.first()}–${grades.last()} %")
+                TextButton(onClick = { showPairs = !showPairs }) { Text(if (showPairs) "Abschnitte ausblenden" else "Abschnitte zeigen") }
+            }
+            if (showPairs) match.pairs.forEach { pair ->
+                fun details(window: BeltWindow): String {
+                    val section = window.section
+                    val grade = section.stableGrade?.let { "${beltNumber(it)} % ${window.origin?.label.orEmpty()}" } ?: "Steigung unbekannt"
+                    return "${Metrics.duration(section.from)}–${Metrics.duration(section.until)} · ${BeltSpeed.display(window.speedTenths)} km/h · $grade · ${section.hr?.roundToInt()} bpm · ${(section.coverage * 100).roundToInt()} % Pulsabdeckung"
+                }
+                Text("Heute · ${details(pair.current)}", color = Muted, fontSize = 12.sp)
+                Text("Vergleichslauf · ${details(pair.previous)}", color = Muted, fontSize = 12.sp)
+            }
+        }
+        summary.beltTrend?.let { trend ->
+            Text("Pulsverlauf bei gleicher Bandbelastung", fontWeight = FontWeight.SemiBold)
+            Text("${BeltSpeed.display(trend.speedTenths)} km/h · ${beltNumber(trend.grade)} % Steigung", color = Muted)
+            trend.points.forEach { Text("${dateText(it.date)} · ${it.bpm.roundToInt()} bpm", fontSize = 13.sp) }
+        }
+    }
 }

@@ -123,15 +123,78 @@ class TreadmillCoachingTest {
         val section = CoachingEvidence.time(hill, 480.0, 660.0)!!
         assertEquals(390.0, section.pace, .001)
         assertEquals(325.0, section.effortPace, .001)
-        val previous = trace(start - AdaptiveTrainer.DAY, grade = 4.0, pace = 410.0)
+        val previous = trace(start - AdaptiveTrainer.DAY, hr = 123, grade = 4.0)
         val comparison = ComparisonEngine.evaluate(hill, listOf(previous)).result!!
-        assertEquals(ComparisonKind.FASTER_AT_SIMILAR_PULSE, comparison.kind)
+        assertEquals(ComparisonKind.LOWER_PULSE_AT_SIMILAR_PACE, comparison.kind)
         assertNull(ComparisonEngine.evaluate(flat, listOf(previous)).result)
         assertNull(ComparisonEngine.latestCompleted(listOf(previous, flat)).result)
         assertEquals(previous.id, ComparisonEngine.latestCompleted(listOf(previous, hill)).result?.referenceId)
         assertNull(ComparisonEngine.evaluate(trace(grade = null), listOf(previous)).result)
         assertEquals(hill, Codec.run(Codec.run(hill)))
         assertEquals(comparison, CoachingCodec.comparison(CoachingCodec.comparison(comparison)))
+    }
+
+    @Test fun freeRunHasFiveMinuteWarmupAndDistanceAnnouncementsWithoutPace() {
+        val full = trace(hr = 135)
+        val plan = WorkoutPlanning(profile, emptyList(), RunMode.TREADMILL, Readiness.READY, start, BeltIntent.FREE)
+            .confirmStart(Workout.EASY, null, false, null)!!
+        assertEquals(300, plan.warmup)
+        assertTrue(plan.missions.isEmpty())
+        val coach = SessionCoach(plan.copy(pulseTarget = PulseTarget(108, 124, TargetSource.OBSERVED_EASY)), emptyList(), profile)
+        val cues = (0..800).mapNotNull { t -> coach.update(at(full, t), start + t * 1000L) }
+        assertTrue(cues.any { it.kind == CueKind.DISTANCE })
+        assertTrue(cues.none { it.kind == CueKind.TASK || it.kind == CueKind.EFFORT || it.text.contains("Pace") })
+        assertTrue(coach.finish(full).missionAttempts.isEmpty())
+    }
+
+    @Test fun boundedTaskEndsAndSecondTaskRequiresAnExplicitStart() {
+        val full = trace()
+        val plan = WorkoutPlanning(profile, emptyList(), RunMode.TREADMILL, Readiness.READY, start, BeltIntent.FOUNDATION)
+            .preview(Workout.EASY, null, false).copy(missions = listOf(MissionId.M04))
+        val coach = SessionCoach(plan, emptyList(), profile)
+        val cues = (0..510).mapNotNull { t -> coach.update(at(full, t), start + t * 1000L) }
+        val run = at(full, 510)
+        val state = coach.snapshot(run)
+        val first = state.missionAttempts.single()
+        assertEquals(300.0, first.startedAt!!, .001)
+        assertEquals(480.0, first.endedAt!!, .001)
+        assertEquals(MissionState.NOT_MET, first.state)
+        assertTrue(cues.any { it.elapsed == 480.0 && it.text.contains("Jetzt läufst du frei.") })
+        val offer = requireNotNull(state.beltOffer)
+        assertEquals(MissionId.M02, offer.mission)
+        assertNotNull(coach.startBeltOffer(run, start + 510_000, offer))
+        assertNull(coach.startBeltOffer(run, start + 510_000, offer))
+        assertEquals(510.0, coach.snapshot(run).missionAttempts.last().startedAt!!, .001)
+    }
+
+    @Test fun missingMovementEndsTheStartWaitAndDoesNotMakeAnOffer() {
+        val full = trace().copy(motion = emptyList())
+        val plan = WorkoutPlanning(profile, emptyList(), RunMode.TREADMILL, Readiness.READY, start, BeltIntent.FOUNDATION)
+            .preview(Workout.EASY, null, false)
+        val coach = SessionCoach(plan, emptyList(), profile)
+        val cues = (0..430).mapNotNull { t ->
+            val run = full.copy(ended = null, activeSeconds = t.toDouble(), meters = 0.0, pulses = full.pulses.take(t + 1))
+            coach.update(run, start + t * 1000L)
+        }
+        assertTrue(cues.any { it.elapsed == 420.0 && it.text.contains("Messwerte") })
+        assertEquals(MissionState.ABORTED, coach.snapshot(full).missionAttempts.single().state)
+        assertNull(coach.snapshot(full).beltOffer)
+    }
+
+    @Test fun efficiencyPrefersExactLoadBeyondTwelveNewerRuns() {
+        val current = trace(hr = 116, pace = 600.0)
+        val exact = trace(start - 20 * AdaptiveTrainer.DAY, hr = 120, pace = 600.0)
+        val newer = (1..13).map { days -> trace(start - days * AdaptiveTrainer.DAY, hr = 120, pace = 3600.0 / 6.2) }
+        val summary = SummaryBuilder.build(current, newer + exact)
+        val match = requireNotNull(summary.beltComparison)
+        assertEquals(newer.first().id, summary.lastRound?.id)
+        assertEquals(exact.id, match.referenceId)
+        assertEquals(103, match.index)
+        assertEquals(-4, match.delta)
+        assertEquals(BeltMatch.SIMILAR, SummaryBuilder.build(current, newer).beltComparison?.kind)
+        assertNull(SummaryBuilder.build(current, newer).beltComparison?.index)
+        assertEquals(58, BeltSpeed.target(625.0))
+        assertEquals(56, BeltSpeed.target(645.0))
     }
 
     @Test fun outdoorGradeUsesSmoothedElevationAndRejectsNoisyOrInterruptedTraces() {

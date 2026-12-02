@@ -68,7 +68,7 @@ class Repository(context:Context) {
                     vault.delete("active")
                 }
                 runs.value=loaded.map { run ->
-                    val recovered = RunCompletion.recover(run, loaded)
+                    val recovered = RunCompletion.refreshBeltSummary(RunCompletion.recover(run, loaded), loaded, profile.value)
                     if (recovered !== run) vault.write("run-${run.id}", Codec.run(recovered))
                     recovered
                 }.sortedByDescending{it.started}
@@ -101,7 +101,7 @@ class Repository(context:Context) {
             mutex.withLock {
                 val current = runs.value.find { it.id == run.id }
                 if (current?.summary != null) return@withLock CompletedRun(current, null)
-                val completed = RunCompletion.complete(run, runs.value, wantsAudio)
+                val completed = RunCompletion.complete(run, runs.value, wantsAudio, profile.value)
                 writeRun(completed.run)
                 completed
             }
@@ -111,7 +111,15 @@ class Repository(context:Context) {
         mutex.withLock {
             val current = runs.value.find { it.id == runId } ?: return@withLock null
             if (current.ended == null || current.cooldown?.state == CooldownState.MEASURING) return@withLock null
-            RunCompletion.edit(current, edits, runs.value).also(::writeRun)
+            val edited = RunCompletion.edit(current, edits, runs.value, profile.value).also(::writeRun)
+            if (edited.mode == RunMode.TREADMILL) {
+                val history = runs.value
+                history.filter { it.started > edited.started && it.mode == RunMode.TREADMILL }.forEach { later ->
+                    val refreshed = RunCompletion.refreshBeltSummary(later, history, profile.value, force = true)
+                    if (refreshed !== later) writeRun(refreshed)
+                }
+            }
+            edited
         }
     }
 
