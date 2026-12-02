@@ -227,11 +227,11 @@ class RunService:Service(),LocationListener {
         val pause=PendingIntent.getService(this,1,Intent(this,RunService::class.java).setAction(action),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val r=Live.run.value
         val cooldown=Live.cooldownSeconds.value
-        return Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_stat_running).setContentTitle(if(cooldown!=null)"Cooldown wird gemessen"else if(r?.ended!=null||Live.reviewing.value)"Lauf abschließen"else if(Live.autoPaused.value)"Lauf automatisch pausiert"else if(Live.paused.value)"Lauf pausiert" else "Laufklar zeichnet auf")
+        return Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_stat_running).setContentTitle(if(cooldown!=null)"Cooldown wird gemessen" else if(r?.ended!=null||Live.reviewing.value)"Lauf abschließen" else if(Live.autoPaused.value)"Lauf automatisch pausiert" else if(Live.paused.value)"Lauf pausiert" else "Laufklar zeichnet auf")
             .setContentText(cooldown?.let{"Noch $it Sekunden · Pulsverbindung bleibt aktiv"}?:r?.let{"${Metrics.km(it.meters)} km · ${Metrics.duration(it.activeSeconds)}"}?:"Lauf wird vorbereitet")
             .setContentIntent(open).setOngoing(true).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_SERVICE).setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(Notification.Action.Builder(null,if(r?.ended!=null)"Cooldown ansehen"else if(Live.reviewing.value)"Lauf prüfen"else if(Live.paused.value)"Fortsetzen" else "Pause",if(Live.reviewing.value||r?.ended!=null)open else pause).build()).build()
+            .addAction(Notification.Action.Builder(null,if(r?.ended!=null)"Cooldown ansehen" else if(Live.reviewing.value)"Lauf prüfen" else if(Live.paused.value)"Fortsetzen" else "Pause",if(Live.reviewing.value||r?.ended!=null)open else pause).build()).build()
     }
     @SuppressLint("WakelockTimeout")
     private fun start(intent:Intent){
@@ -455,7 +455,7 @@ class RunService:Service(),LocationListener {
         pauseExplanation = coach.pause(recording)?.text
         Live.run.value = coach.snapshot(recording)
         if (!automatic || pauseExplanation != null) audio.stop()
-        Live.message.value=if(automatic)"Automatisch pausiert. Bei Bewegung geht es weiter."else "Pausiert · Zeit und Strecke stehen"
+        Live.message.value=if(automatic)"Automatisch pausiert. Bei Bewegung geht es weiter." else "Pausiert · Zeit und Strecke stehen"
         if(automatic&&repo().profile.value.audio)audio.movementStatus("Automatisch pausiert.",paused=true)
         val snapshot=Live.run.value!!;val time=wall()
         checkpointJob?.cancel();checkpointJob=scope.launch{runCatching{repo().checkpoint(snapshot,time)}}
@@ -467,7 +467,7 @@ class RunService:Service(),LocationListener {
         val r=Live.run.value!!;val now=wall()
         pauseWall?.takeIf{it<now}?.let{Live.run.value=r.copy(pauses=r.pauses+PauseSpan(it,now))}
         pauseWall=null;lastTick=SystemClock.elapsedRealtime();Live.paused.value=false;Live.autoPaused.value=false;autoPause.reset()
-        Live.message.value=if(automatic)"Lauf automatisch fortgesetzt. Locker anlaufen."else "Weiter geht’s. Locker anlaufen."
+        Live.message.value=if(automatic)"Lauf automatisch fortgesetzt. Locker anlaufen." else "Weiter geht’s. Locker anlaufen."
         coach.resume(Live.run.value!!)
         val explanation = pauseExplanation
         pauseExplanation = null
@@ -568,7 +568,7 @@ class RunService:Service(),LocationListener {
                 }
                 Live.run.value=null;Live.paused.value=false;Live.autoPaused.value=false;Live.reviewing.value=false;Live.cooldownSeconds.value=null;Live.beltSpeed.value=0.0
                 Live.beltGrade.value = null
-                Live.message.value=if(discard)"Lauf nicht gespeichert"else "Lauf gespeichert"
+                Live.message.value=if(discard)"Lauf nicht gespeichert" else "Lauf gespeichert"
                 stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()
             }catch(e:CancellationException){throw e}
             catch(e:Exception){

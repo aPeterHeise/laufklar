@@ -42,6 +42,29 @@ class ReadinessAndPauseTest {
         assertEquals(Readiness.UNWELL,selected)
     }
 
+    @Test fun treadmillOffersThreeModesAndUsesItsOwnReadiness() {
+        ready()
+        var started: Pair<Readiness, BeltIntent>? = null
+        compose.activityRule.scenario.onActivity {
+            it.setContent {
+                MaterialTheme {
+                    Home(Profile(), emptyList(), { _, _, _ -> }, {}, {},
+                        onBeltStart = { _, readiness, intent, _, _ -> started = readiness to intent })
+                }
+            }
+        }
+        compose.onNodeWithText("Gesundheitlich angeschlagen").performScrollTo()
+        compose.onNode(isToggleable()).performClick()
+        compose.onNodeWithText("Laufband").performScrollTo().performClick()
+        compose.onNodeWithText("Grundlage üben").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Tempo für 10 km üben").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Länger laufen").assertDoesNotExist()
+        compose.onNodeWithText("Vergleichslauf").assertDoesNotExist()
+        compose.onNodeWithText("Gesundheitlich angeschlagen").assertDoesNotExist()
+        compose.onNodeWithText("Laufband starten").performClick()
+        assertEquals(Readiness.READY to BeltIntent.FREE, started)
+    }
+
     @Test fun serviceRecordsUnwellRunWithReadinessPreserved(){
         ready();val repo=compose.activity.repo();val original=repo.profile.value
         try{

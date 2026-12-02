@@ -81,7 +81,7 @@ class RouteMatcher(history: List<Run>) {
         val oldHr = pulseAverage(reference, x.point, y.point) ?: return null
         val gain = oldPace - pace
         return when {
-            gain >= 8 && hr <= oldHr + 3 -> "Auf diesem Abschnitt ${gain.roundToInt()} Sekunden pro Kilometer schneller als beim Vergleichslauf, bei ${if(hr < oldHr - 3)"weniger"else "ähnlichem"} Puls. Das läuft gut."
+            gain >= 8 && hr <= oldHr + 3 -> "Auf diesem Abschnitt ${gain.roundToInt()} Sekunden pro Kilometer schneller als beim Vergleichslauf, bei ${if(hr < oldHr - 3)"weniger" else "ähnlichem"} Puls. Das läuft gut."
             abs(gain) <= 10 && oldHr - hr >= 4 -> "Auf diesem Abschnitt ähnliches Tempo wie beim Vergleichslauf, mit ${(oldHr - hr).roundToInt()} Schlägen weniger Puls. Gut unterwegs."
             else -> null
         }
