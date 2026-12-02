@@ -27,14 +27,13 @@ object AdaptiveTrainer {
         return !run.recovered && run.distance>=p.goalKm*1000 && (end-run.started)/1000.0/(run.distance/1000)<=p.goalPace && run.activeSeconds>0
     }
     fun qualitySucceeded(run:Run):Boolean {
+        if (run.ended == null || !run.hasTempoWork() || run.recovered || run.unusualConditions ||
+            run.readiness != Readiness.READY.name || run.coachEvents.any { it.kind == CueKind.EFFORT }) return false
         if (run.sessionPlan != null) {
-            return run.hasTempoWork() && !run.recovered && run.readiness == Readiness.READY.name &&
-                run.rpe in 2..7 && run.missionFeedback != MissionFeedback.TOO_HARD &&
-                run.missionAttempts.any { it.id.intense && it.state == MissionState.SUCCEEDED } &&
-                run.coachEvents.none { it.kind == CueKind.EFFORT }
+            return run.missionAttempts.any { it.id.intense && it.state == MissionState.SUCCEEDED }
         }
         val phases=run.phases.ifEmpty{Training.fallback(run.workout)}
-        if(run.workout!=Workout.INTERVALS||run.readiness!=Readiness.READY.name||run.recovered||run.rpe==null||run.rpe>7||run.activeSeconds<phases.sumOf{it.duration}*.95) return false
+        if(run.workout!=Workout.INTERVALS||run.activeSeconds<phases.sumOf{it.duration}*.95) return false
         val work=phases.filter{it.intense}.sumOf{it.duration}.toDouble()
         var valid=0.0;var controlled=0.0
         run.pulses.zipWithNext().forEach{(a,b)->
@@ -45,7 +44,11 @@ object AdaptiveTrainer {
         val actualPace=1000/speeds.average()
         return actualPace in run.targetPace*.90..run.targetPace*1.10
     }
-    fun plan(profile:Profile,history:List<Run>,mode:RunMode=RunMode.OUTDOOR,readiness:Readiness=Readiness.READY,now:Long=System.currentTimeMillis()):DailyPlan {
+    fun plan(profile:Profile,history:List<Run>,mode:RunMode=RunMode.OUTDOOR,readiness:Readiness=Readiness.READY,now:Long=System.currentTimeMillis()):DailyPlan =
+        plan(profile, history, mode, readiness, now, LearningEvaluator.evaluate(history, mode, now))
+
+    internal fun plan(profile: Profile, history: List<Run>, mode: RunMode, readiness: Readiness, now: Long,
+                      learning: LearningSnapshot): DailyPlan {
         val all=history.filter{it.ended!=null&&it.started<=now&&it.activeSeconds>=300&&!it.recovered}.sortedByDescending{it.started}
         val relevant=all.filter{it.mode==mode}
         val recent=relevant.filter{now-it.started<=35*DAY}
@@ -54,7 +57,7 @@ object AdaptiveTrainer {
         val recentAll=all.filter{now-it.started<=28*DAY}
         val gap=all.firstOrNull()?.let{(now-it.ended!!)/DAY}?:0
         val latest=all.firstOrNull()
-        val poor=recentAll.take(3).count{(it.rpe?:0)>=8}
+        val poor=recentAll.take(3).count{run->run.coachEvents.any{it.kind==CueKind.EFFORT}}
         val achieved=recent.any{reached(it,profile)}
         val distanceKnown=(profile.distanceExperienceKm?:0.0)>=profile.goalKm||relevant.any{it.distance>=profile.goalKm*1000}
         val recentReturn = all.zipWithNext().withIndex().firstOrNull { (_, pair) -> pair.first.started - pair.second.ended!! >= 14*DAY }?.index?.let { it < 2 } == true
@@ -67,12 +70,13 @@ object AdaptiveTrainer {
         val loadHigh=priorWeeks.size>=4&&week.sumOf{it.activeSeconds}>weeklyBase*1.2
         val recentHard=all.any{now-it.started<7*DAY&&it.hasTempoWork()}
         val rest=readiness==Readiness.UNWELL||latest?.let{now-it.ended!!<24*3_600_000L}==true||week.size>=profile.runsPerWeek||loadHigh
-        val observedEasyPaces=rested.filter{!it.hasTempoWork()&&it.rpe!=null&&it.rpe<=4&&it.pace!=null&&it.pace!! in 180.0..1200.0}.take(3).map{it.pace!!}
-        val startingPace=profile.usualPace?:observedEasyPaces.takeIf{it.size>=3}?.average()?.roundToInt()
+        val startingPace=profile.usualPace?:learning.observedPace?.takeIf{learning.runIds.size>=3}
         val qualityAllowed=startingPace!=null&&profile.intensityReady&&focus in setOf(TrainingFocus.BUILD,TrainingFocus.MAINTAIN)&&readiness==Readiness.READY&&!recentHard&&!rest&&latest?.let{now-it.ended!!>=48*3_600_000L}!=false
         val recentQuality=rested.firstOrNull{it.workout==Workout.INTERVALS}
         val successful=recentQuality?.let(::qualitySucceeded)==true
-        val wellTolerated=rested.take(3).count{it.rpe!=null&&it.rpe<=4}>=2
+        val wellTolerated=rested.take(3).count{run->
+            run.id in learning.runIds && run.coachEvents.none{it.kind==CueKind.EFFORT}
+        }>=2
         val previousLong=rested.filter{it.workout!=Workout.INTERVALS}.maxOfOrNull{it.activeSeconds/60}?.roundToInt()?:30
         val comfortablePace=rested.filter{it.workout!=Workout.INTERVALS&&it.pace!=null&&it.pace!! in 180.0..1200.0}.take(3).map{it.pace!!}.takeIf{it.isNotEmpty()}?.average()?:profile.usualPace?.times(1.15)
         val goalLong=comfortablePace?.let{(profile.goalKm*it/60*1.05).roundToInt().coerceIn(25,150)}?:150
@@ -90,7 +94,7 @@ object AdaptiveTrainer {
             if(previousPace>profile.goalPace)target=(previousPace-5).coerceAtLeast(profile.goalPace)
             else if(oldReps<6)reps=oldReps+1
             else work=(oldWork+30).coerceAtMost(300)
-        }else if((recentQuality?.rpe?:0)>=8){target=previousPace+10;reps=(oldReps-1).coerceAtLeast(3)}
+        }else if(recentQuality?.coachEvents?.any{it.kind==CueKind.EFFORT}==true){target=previousPace+10;reps=(oldReps-1).coerceAtLeast(3)}
         target=target.coerceAtLeast(profile.goalPace)
         if(focus==TrainingFocus.RETURN||focus==TrainingFocus.RECOVER){target=max(target,startingPace?:target);reps=3;work=120}
         // The everyday entry point stays a familiar, open run. Structured sessions remain optional.
@@ -99,13 +103,13 @@ object AdaptiveTrainer {
             readiness==Readiness.UNWELL->"Heute ist Erholung empfohlen. Wenn du trotzdem aufzeichnest, bleibt dieser Lauf von Vergleichen mit erholten Läufen getrennt."
             readiness==Readiness.TIRED->"Du meldest Müdigkeit oder Hangover. Heute keine Intervalle; Erholung oder höchstens sehr locker."
             returning->if(gap>=14)"Seit dem letzten Lauf sind $gap Tage vergangen. Kürzer und locker wieder einsteigen; dein Ziel bleibt bestehen."else "Nach deiner längeren Pause bleiben die ersten drei Einheiten kürzer und locker. Dein Ziel bleibt bestehen."
-            poor>=2->"Zwei deiner letzten drei Läufe waren sehr anstrengend. Wir reduzieren zunächst die Belastung."
+            poor>=2->"Bei mehreren deiner letzten Läufe hat der Coach zum Entlasten geraten. Wir reduzieren zunächst die Belastung."
             loadHigh->"Deine letzten sieben Tage liegen über deinem bisherigen Umfang. Heute nicht weiter steigern."
             rest->"Deine letzten Läufe sprechen heute für Erholung. Der nächste Reiz wirkt besser, wenn du erholt bist."
             achieved->"Dein Ziel wurde in den letzten 35 Tagen für ${mode.label.lowercase()} protokolliert. Jetzt erhalten: regelmäßig locker, gelegentlich kontrolliertes Tempo."
             distanceKnown&&recent.size<3->"Du kannst die Zieldistanz bereits laufen. Jetzt lernen wir dein Tempo und deine Belastung kennen, um über ${Metrics.spokenKm(profile.goalKm*1000)} Kilometer schneller zu werden. Deine Runde hat kein festes Zeitlimit."
-            startingPace==null->"Deine Runde, dein Tempo. Ich lerne aus deinen Läufen und deinem Belastungsgefühl. Vergleiche entstehen automatisch auf passenden Abschnitten; ein Tempoziel kommt erst mit genügend Daten."
-            recent.size<3->"Ich begleite deine gewohnte Runde ohne festes Zeitlimit. Nach dem Ankommen probieren wir einen gleichmäßigen Kilometer. Ergänze danach dein Belastungsgefühl, damit ich dich besser kennenlerne."
+            startingPace==null->"Deine Runde, dein Tempo. Ich lerne aus Puls und Tempo auf gleichmäßigen Abschnitten deiner Läufe."
+            recent.size<3->"Ich begleite deine gewohnte Runde ohne festes Zeitlimit. Nach dem Ankommen probieren wir einen gleichmäßigen Kilometer."
             successful&&qualityAllowed->"Die letzte Tempoeinheit war vollständig, kontrolliert und gut dokumentiert. Heute ist ein kleiner nächster Schritt möglich."
             qualityAllowed->"Du läufst regelmäßig und hattest Abstand zur letzten Belastung. Eine kontrollierte Tempoeinheit kann heute passen."
             distanceKnown->"Die Zieldistanz ist dir vertraut. Gleichmäßige Runden und passende Tempoeinheiten helfen beim nächsten Schritt zum Zeitziel. Deine bisherigen Läufe bestimmen die Aufgaben."

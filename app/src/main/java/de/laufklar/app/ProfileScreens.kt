@@ -57,7 +57,7 @@ import kotlin.math.*
             Text(plan.reason,color=Muted,lineHeight=23.sp)
             Text("Der Trainer bewertet nach jedem Lauf neu: regelmäßige lockere Einheiten, passende längere Läufe und gelegentlich kontrolliertes Tempo. Nach Pausen oder hoher Belastung geht es zurück zum Wiedereinstieg. Es gibt kein Enddatum.",color=Muted,lineHeight=23.sp)
             Text("Deine normale Runde bleibt offen. Für längere Läufe: etwa ${plan.longMinutes} Minuten als Orientierung."+if(plan.startingPaceKnown)" Tempoabschnitte bei Freigabe: ${plan.repetitions} × ${plan.workSeconds/60.0} Minuten, etwa ${Metrics.pace(plan.targetPace.toDouble())} min/km."else " Dein Ausgangstempo lerne ich erst aus deinen lockeren Läufen.",color=Lime,fontSize=13.sp)
-            Text("Ohne vollständige Tempoeinheit, Belastungsangabe und brauchbare Puls-/Tempodaten wird nicht automatisch schneller gefordert. Verbesserungen ändern jeweils nur eine Belastungsgröße. Eine Zielerreichung wird anhand der gesamten verstrichenen Zeit inklusive Pausen geprüft, getrennt nach Outdoor/Laufband.",color=Muted,fontSize=12.sp,lineHeight=19.sp)
+            Text("Eine Temposteigerung setzt eine vollständig absolvierte Tempoeinheit und brauchbare Puls- und Tempodaten voraus. Verbesserungen ändern jeweils nur eine Belastungsgröße. Eine Zielerreichung wird anhand der gesamten verstrichenen Zeit inklusive Pausen geprüft, getrennt nach Outdoor/Laufband.",color=Muted,fontSize=12.sp,lineHeight=19.sp)
         }
         CardBlock{
             Eyebrow("Automatisch vergleichen")
@@ -78,7 +78,7 @@ import kotlin.math.*
                 Metrics.drift(r)?.let{drift->Text("Puls/Tempo-Verhältnis, zweite Hälfte: ${"%+.1f".format(Locale.GERMANY,drift)} %. Beschreibender Wert; keine Gut-/Schlecht-Grenze.",color=Muted,fontSize=12.sp)}
             }
         }
-        CardBlock{Eyebrow("Wie deine Werte helfen");Text("Alter und Geschlecht bestimmen die Vergleichsgruppe für deine Studien-Zielvorschläge. Deine tatsächlichen Läufe, dein Puls und dein Belastungsgefühl steuern das Training. Gewicht allein liefert keine persönliche Soll-Pace oder Pulszone. Hitze, Steigung, Schlaf und Messfehler können den Puls zusätzlich verändern.",color=Muted,lineHeight=23.sp);Text("Die App schätzt weder VO₂max noch eine Diagnose. Deine ärztliche Aussage zur Zone 2 solltest du vor intensiveren Einheiten konkretisieren lassen.",color=Peach,fontSize=13.sp)}
+        CardBlock{Eyebrow("Wie deine Werte helfen");Text("Alter und Geschlecht bestimmen die Vergleichsgruppe für deine Studien-Zielvorschläge. Puls und Tempo aus deinen aufgezeichneten Läufen steuern das Training. Gewicht allein liefert keine persönliche Soll-Pace oder Pulszone. Hitze, Steigung, Schlaf und Messfehler können den Puls zusätzlich verändern.",color=Muted,lineHeight=23.sp);Text("Die App schätzt weder VO₂max noch eine Diagnose. Deine ärztliche Aussage zur Zone 2 solltest du vor intensiveren Einheiten konkretisieren lassen.",color=Peach,fontSize=13.sp)}
     }
 }
 @Composable fun ProfileScreen(profile:Profile,onSave:(Profile)->Unit,onConnect:()->Unit,onHealth:()->Unit,onPrivacy:()->Unit){
@@ -134,7 +134,7 @@ import kotlin.math.*
                 FilterChip(selected=!paceKnown,onClick={paceKnown=false},label={Text("Weiß ich noch nicht")})
             }
             if(paceKnown)Field("Bisherige Pace · min/km (z. B. 5:30)",pace,{pace=it},false)
-            else Text("Starte locker nach Sprechgefühl und Puls. Aus drei gut vertragenen Läufen mit Strecke und Belastungsgefühl lernt der Coach dein Ausgangstempo. Bis dahin gibt es keine feste Pace-Vorgabe.",color=Lime,fontSize=12.sp)
+            else Text("Starte locker nach Sprechgefühl und Puls. Aus drei geeigneten Läufen mit gleichmäßigem Puls und Tempo lernt der Coach dein Ausgangstempo. Bis dahin gibt es keine feste Pace-Vorgabe.",color=Lime,fontSize=12.sp)
         }
         CardBlock{
             Eyebrow("Pulszonen")

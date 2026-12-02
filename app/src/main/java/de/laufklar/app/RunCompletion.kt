@@ -1,8 +1,8 @@
 package de.laufklar.app
 
 internal data class RunEdits(
-    val correctedMeters: Double?, val rpe: Int?, val note: String, val unusualConditions: Boolean,
-    val missionFeedback: MissionFeedback?, val confirmedStrides: Boolean
+    val correctedMeters: Double?, val note: String, val unusualConditions: Boolean,
+    val confirmedStrides: Boolean
 )
 
 internal data class CompletedRun(val run: Run, val automaticSpeech: RunSummary?)
@@ -58,8 +58,8 @@ internal object RunCompletion {
 
     fun edit(run: Run, edits: RunEdits, history: List<Run>): Run {
         val updated = run.copy(
-            correctedMeters = edits.correctedMeters, rpe = edits.rpe, note = edits.note.take(2000),
-            unusualConditions = edits.unusualConditions, missionFeedback = edits.missionFeedback,
+            correctedMeters = edits.correctedMeters, note = edits.note.take(2000),
+            unusualConditions = edits.unusualConditions,
             revision = run.revision + 1,
             missionAttempts = run.missionAttempts.map { attempt ->
                 if (attempt.id != MissionId.M08 || attempt.measuredFraction != 1.0) attempt

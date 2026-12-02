@@ -104,7 +104,7 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
             offered = true
             val target = plan.pulseTarget?.let { " Heute orientieren wir uns locker an ${it.low} bis ${it.high} Schlägen, ${it.source.label}." }
                 ?: if (treadmill) " Für deinen ersten Pulsrichtwert brauche ich drei gleichmäßige Minuten. Verbinde den Pulssensor und trag Tempo und Steigung ein, auch null Prozent."
-                else " Für deinen Pulsrichtwert brauche ich ruhige Läufe mit Pulsmessung und deiner Belastungsangabe."
+                else " Für deinen Pulsrichtwert brauche ich gleichmäßige Läufe mit Pulsmessung."
             return emit(run, CueKind.START,
                 "${plan.title}. Erst ${plan.warmup / 60} Minuten locker ankommen. Danach: ${plan.missions.first().title}.$target")
         }

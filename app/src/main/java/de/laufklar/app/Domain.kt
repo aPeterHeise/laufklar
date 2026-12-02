@@ -50,7 +50,6 @@ data class TrackPoint(val time: Long, val elapsed: Double, val lat: Double, val 
 data class Pulse(val time: Long, val elapsed: Double, val bpm: Int)
 data class Motion(val time: Long, val elapsed: Double, val meters: Double, val speed: Double?, val grade: Double? = null)
 data class PauseSpan(val from: Long, val until: Long)
-enum class MissionFeedback(val label: String) { TOO_EASY("Zu leicht"), FIT("Passend"), TOO_HARD("Zu schwer") }
 
 data class Run(
     val id: String = UUID.randomUUID().toString(), val started: Long, val ended: Long? = null,
@@ -59,7 +58,7 @@ data class Run(
     val points: List<TrackPoint> = emptyList(), val pulses: List<Pulse> = emptyList(),
     val motion: List<Motion> = emptyList(), val pauses: List<PauseSpan> = emptyList(),
     val zoneBounds: List<Int>, val estimatedZones: Boolean = true,
-    val rpe: Int? = null, val note: String = "", val exportStatus: String = "Noch nicht geteilt",
+    val note: String = "", val exportStatus: String = "Noch nicht geteilt",
     val revision: Long = 1, val exportedRevision: Long = 0, val recovered: Boolean = false,
     val phases: List<Phase> = emptyList(), val targetPace: Int = 345, val coachReason: String = "", val readiness: String = "READY",
     val cooldown: Cooldown? = null,
@@ -68,7 +67,7 @@ data class Run(
     val coachEvents: List<CoachEvent> = emptyList(),
     val sessionPlan: SessionPlan? = null, val missionAttempts: List<MissionAttempt> = emptyList(),
     val summary: RunSummary? = null,
-    val missionFeedback: MissionFeedback? = null, val unusualConditions: Boolean = false
+    val unusualConditions: Boolean = false
 ) {
     val distance get() = correctedMeters ?: meters
     val pace get() = if (distance >= 20 && activeSeconds > 0) activeSeconds * 1000 / distance else null

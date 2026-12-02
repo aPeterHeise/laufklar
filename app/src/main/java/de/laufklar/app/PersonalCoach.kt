@@ -93,7 +93,7 @@ class Coach(history: List<Run> = emptyList()) {
     fun snapshot(run: Run) = run.copy(coachMission = mission, coachOutcome = outcome, referenceRunId = referenceRunId, coachEvents = events)
     fun finish(run: Run): Run {
         if (!taskComplete) outcome = when {
-            run.workout == Workout.INTERVALS -> "Tempoeinheit aufgezeichnet. Belastungsgefühl ergänzt die Auswertung."
+            run.workout == Workout.INTERVALS -> "Tempoeinheit aufgezeichnet."
             taskAdjusted -> "Aufgabe auf Entlastung angepasst. Dein Pulsverlauf hat Vorrang."
             else -> "Runde aufgezeichnet. Die Gleichmäßigkeitsaufgabe bleibt für einen nächsten Lauf."
         }

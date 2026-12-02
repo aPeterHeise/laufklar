@@ -206,6 +206,8 @@ data class RunSummary(
 )
 
 object SummaryBuilder {
+    internal const val NEXT_EASY = "Beim nächsten Lauf knüpfen wir an deine aufgezeichneten Abschnitte an."
+
     fun build(run: Run, history: List<Run>): RunSummary {
         val evaluation = ComparisonEngine.evaluate(run, history, trend = true)
         val cooldown = run.cooldown
@@ -236,7 +238,7 @@ object SummaryBuilder {
             run.hasTempoWork() -> "Beim nächsten Lauf sammeln wir ruhige Ausdauer."
             last?.state == MissionState.NOT_MET -> "Beim nächsten Versuch halten wir das Tempo gleichmäßiger."
             success != null -> "Beim nächsten ruhigen Lauf knüpfen wir an diesen Rhythmus an."
-            else -> "Ergänze dein Belastungsgefühl für den nächsten Trainingsvorschlag."
+            else -> NEXT_EASY
         }
         val distance = Metrics.spokenKm(run.distance)
         val minutes = (run.activeSeconds / 60).toInt()

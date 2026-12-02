@@ -79,8 +79,8 @@ internal class WorkoutPlanning(
         val tempoMinutes = 23..120
     }
 
-    val day = AdaptiveTrainer.plan(profile, history, mode, readiness, now)
     val learning = LearningEvaluator.evaluate(history, mode, now)
+    val day = AdaptiveTrainer.plan(profile, history, mode, readiness, now, learning)
     val target = LearningEvaluator.target(profile, learning)
     val available = day.available().filter { it != Workout.INTERVALS || learning.observedPace != null }
 
@@ -121,8 +121,7 @@ internal class WorkoutPlanning(
         }
         val primary = weighted.random(Random(seed))
         val completed = past.filter {
-            it.mode == mode && it.readiness == Readiness.READY.name && it.rpe in 2..7 && it.missionFeedback != MissionFeedback.TOO_HARD &&
-                it.coachEvents.none { event -> event.kind == CueKind.EFFORT } &&
+            it.mode == mode && AdaptiveTrainer.qualitySucceeded(it) &&
                 it.missionAttempts.any { m -> m.id == primary && m.state == MissionState.SUCCEEDED }
         }.map { localTrainingDay(it.started) }.distinct().size
         val extraSeconds = when (primary) { MissionId.M09 -> 150; MissionId.M10 -> 240; else -> 0 }

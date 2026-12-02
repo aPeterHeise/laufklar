@@ -42,19 +42,19 @@ Die Aufgaben, Vergleichsregeln und Abnahmeszenarien stehen im [Coaching-Plan](do
 
 ## Der Trainer im Alltag
 
-Draußen braucht der Trainer drei ruhige Referenzläufe mit ausreichenden Pulsdaten und einer Belastungsangabe. Am Laufband kann er bereits aus drei ruhigen Minuten mit stabilem Tempo und Puls einen vorläufigen Bereich ableiten. Für die Live-Ermittlung bitte auch die Steigung eintragen. Ein geeigneter gespeicherter Lauf kann den Richtwert für die zweite Einheit liefern. Neue Referenzen und deine Belastungsangabe helfen beim Nachjustieren. Bis dahin zeigt die App am Laufband die lockere Orientierung aus deinen Profilzonen.
+Draußen lernt der Trainer den Pulsrichtwert aus drei Läufen mit gleichmäßigen Abschnitten und ausreichend Pulsdaten. Am Laufband kann er bereits aus drei ruhigen Minuten mit stabilem Tempo und Puls einen vorläufigen Bereich ableiten. Für die Live-Ermittlung bitte auch die Steigung eintragen. Ein geeigneter gespeicherter Lauf kann den Richtwert für die zweite Einheit liefern. Neue geeignete Abschnitte helfen beim Nachjustieren. Bis dahin zeigt die App am Laufband die lockere Orientierung aus deinen Profilzonen.
 
 Es gibt keinen 12-Wochen-Abschluss und keine automatische Zielverschärfung. Empfehlungen werden aus lokal aufgezeichneten Läufen neu berechnet:
 
-- **Kennenlernen:** erste lockere Einheiten; Daten und Belastungsgefühl sammeln.
+- **Kennenlernen:** erste lockere Einheiten; Puls und Tempo aufzeichnen.
 - **Aufbau:** Länge und gelegentliche Tempoabschnitte schrittweise anpassen.
 - **Erhalt:** dokumentiertes Ziel weiter pflegen; es bleibt dasselbe Ziel.
 - **Wiedereinstieg:** nach mindestens 14 Tagen Pause die ersten drei Einheiten kürzen.
-- **Erholung:** hohe berichtete Belastung, Müdigkeit und zu schnell gewachsener Umfang führen zu leichteren Vorschlägen.
+- **Erholung:** wiederholte Entlastungshinweise, Müdigkeit und zu schnell gewachsener Umfang führen zu leichteren Vorschlägen.
 
 Vor dem Lauf kann die Tagesform angegeben werden. „Gesundheitlich angeschlagen“ steht unten auf der Startseite und empfiehlt Erholung, lässt eine Aufzeichnung aber zu. Leistungsvergleiche berücksichtigen nur gleiche Tagesform; angeschlagene oder müde Läufe verändern kein aus erholten Läufen gelerntes Ausgangstempo. Jeder Lauf zählt weiterhin zur Trainingsbelastung. Intensivere Einheiten sind erst nach der im Profil bestätigten Klärung der ärztlichen Rückfrage, mehreren Läufen und ausreichendem Abstand wählbar. Maximal eine Tempoeinheit innerhalb von sieben Tagen. Ein Ziel wird nur mit der **gesamten verstrichenen Zeit einschließlich Pausen** als erreicht erkannt; Outdoor und Laufband werden getrennt betrachtet.
 
-Erfolgreiche, gut verträgliche Tempoaufgaben können später einen kleinen nächsten Schritt ermöglichen. Dafür wertet der Coach die Aufgabe, die Belastungsangabe und den Abstand zur letzten Tempoeinheit aus. Ohne Belastungsangabe oder verlässliche Messdaten gibt es keine automatische Temposteigerung. Dies ist ein nachvollziehbarer lokaler Regelalgorithmus, kein klinisch validierter oder cloudbasierter KI-Trainer.
+Erfolgreiche, gut verträgliche Tempoaufgaben können später einen kleinen nächsten Schritt ermöglichen. Dafür wertet der Coach die gemessene Ausführung der Aufgabe und den Abstand zur letzten Tempoeinheit aus. Für eine automatische Temposteigerung braucht er verlässliche Messdaten. Dies ist ein nachvollziehbarer lokaler Regelalgorithmus, kein klinisch validierter oder cloudbasierter KI-Trainer.
 
 ## Aufzeichnung und Coaching
 
@@ -69,7 +69,7 @@ Erfolgreiche, gut verträgliche Tempoaufgaben können später einen kleinen näc
 - Optionale deutsche Ansagen alle 250, 500 oder 1000 m: Gesamtstrecke, letzte 60-Sekunden-Pace, Puls und Coaching. Gezielte, begrenzte Belastungshinweise und Rückmeldung bei gesunkenem Puls; Intervallwechsel nach Zeit. Ansagen werden nacheinander gesprochen, Kilometer ohne unnötige Nachkommanullen. Ohne verlässlichen Puls keine Beschleunigungsaufforderung.
 - Laufbandstrecke wird abschnittsweise aus eingegebener Geschwindigkeit × aktiver Zeit berechnet. Tempoänderungen gelten ab ihrer Eingabe, Pausen zählen nicht. Jeder neue Lauf beginnt ohne voreingestelltes Tempo. Ohne Tempoeingabe gibt es Zeit/Puls, aber keine Live-Distanz/Pace oder Distanzansagen. Beim Beenden lässt sich die tatsächliche Laufbanddistanz eintragen (0,01–200 km); leer bleibt es bei der Schätzung. Die Korrektur gilt bereits beim ersten Health-Connect-Export und lässt sich später in den Laufdetails ändern. Kein automatischer Zugriff auf das Laufband.
 - Aktive Zeit nutzt Androids monotone Uhr. Verschlüsselte Checkpoints alle fünf Sekunden. Bei Prozessabbruch wird beim nächsten Start bis zum letzten Checkpoint gerettet, nicht unsichtbar weitergerechnet. Die App setzt nach einem Neustart den Lauf nicht automatisch fort. Maximale Aufzeichnungsdauer sechs Stunden.
-- Historie mit rollierender Wochenübersicht, Karte, Pulskurve, Zonenzeit und Messabdeckung; Belastung (1–10), Notizen, JSON-/GPX-Export, lokales Löschen.
+- Historie mit rollierender Wochenübersicht, Karte, Pulskurve, Zonenzeit und Messabdeckung; Notizen, JSON-/GPX-Export, lokales Löschen.
 
 ## Entwicklung verstehen
 
