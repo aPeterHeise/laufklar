@@ -45,7 +45,7 @@ import kotlin.math.*
                 Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Text(Metrics.km(meters),fontSize=12.sp,color=if(i==3)Lime else Muted)
                     Box(Modifier.fillMaxWidth().height((meters/maxDistance*95).coerceAtLeast(4.0).dp).clip(RoundedCornerShape(8.dp)).background(if(i==3)Lime else Color(0xFF56664D)))
-                    Text(if(i==3)"7 Tage"else "−${3-i} Wo.",color=Muted,fontSize=11.sp)
+                    Text(if(i==3)"7 Tage" else "−${3-i} Wo.",color=Muted,fontSize=11.sp)
                 }
             }}
             Text("Rollierende 7-Tage-Zeiträume · Kilometer",color=Muted,fontSize=11.sp)
@@ -56,7 +56,7 @@ import kotlin.math.*
             Text(plan.focus.label,color=Lime,fontWeight=FontWeight.SemiBold)
             Text(plan.reason,color=Muted,lineHeight=23.sp)
             Text("Der Trainer bewertet nach jedem Lauf neu: regelmäßige lockere Einheiten, passende längere Läufe und gelegentlich kontrolliertes Tempo. Nach Pausen oder hoher Belastung geht es zurück zum Wiedereinstieg. Es gibt kein Enddatum.",color=Muted,lineHeight=23.sp)
-            Text("Deine normale Runde bleibt offen. Für längere Läufe: etwa ${plan.longMinutes} Minuten als Orientierung."+if(plan.startingPaceKnown)" Tempoabschnitte bei Freigabe: ${plan.repetitions} × ${plan.workSeconds/60.0} Minuten, etwa ${Metrics.pace(plan.targetPace.toDouble())} min/km."else " Dein Ausgangstempo lerne ich erst aus deinen lockeren Läufen.",color=Lime,fontSize=13.sp)
+            Text("Deine normale Runde bleibt offen. Für längere Läufe: etwa ${plan.longMinutes} Minuten als Orientierung."+if(plan.startingPaceKnown)" Tempoabschnitte bei Freigabe: ${plan.repetitions} × ${plan.workSeconds/60.0} Minuten, etwa ${Metrics.pace(plan.targetPace.toDouble())} min/km." else " Dein Ausgangstempo lerne ich erst aus deinen lockeren Läufen.",color=Lime,fontSize=13.sp)
             Text("Eine Temposteigerung setzt eine vollständig absolvierte Tempoeinheit und brauchbare Puls- und Tempodaten voraus. Verbesserungen ändern jeweils nur eine Belastungsgröße. Eine Zielerreichung wird anhand der gesamten verstrichenen Zeit inklusive Pausen geprüft, getrennt nach Outdoor/Laufband.",color=Muted,fontSize=12.sp,lineHeight=19.sp)
         }
         CardBlock{
@@ -138,8 +138,8 @@ import kotlin.math.*
         }
         CardBlock{
             Eyebrow("Pulszonen")
-            Text(if(profile.estimated)"Vorläufige Schätzung"else "Persönliche Grenzen",fontSize=23.sp,fontWeight=FontWeight.SemiBold)
-            Text("Aktuell: ${if(profile.customBounds!=null)"manuell"else if(profile.reserveZones)"Herzfrequenzreserve"else "% des Maximalpulses"}. ${if(profile.estimated)"Maximalpuls per 208 − 0,7 × Alter: ${profile.maxHr} bpm."else ""}",color=Muted,fontSize=12.sp)
+            Text(if(profile.estimated)"Vorläufige Schätzung" else "Persönliche Grenzen",fontSize=23.sp,fontWeight=FontWeight.SemiBold)
+            Text("Aktuell: ${if(profile.customBounds!=null)"manuell" else if(profile.reserveZones)"Herzfrequenzreserve" else "% des Maximalpulses"}. ${if(profile.estimated)"Maximalpuls per 208 − 0,7 × Alter: ${profile.maxHr} bpm." else ""}",color=Muted,fontSize=12.sp)
             (1..5).forEach{zone->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("Zone $zone",color=ZoneColors[zone]);Text("${profile.bounds[zone-1]}–${profile.bounds[zone]-if(zone==5)0 else 1} bpm",color=Cream)}}
             Text("Das ist eine konventionelle Fünf-Zonen-Einteilung (50–60–70–80–90–100 %). Sie lokalisiert keine individuellen Laktat- oder Atemschwellen. Zone 2 bei verschiedenen Anbietern kann etwas anderes bedeuten.",color=Muted,fontSize=12.sp,lineHeight=19.sp)
             Field("Gemessener Maximalpuls · optional",maximum,{maximum=it});Field("Ruhepuls · optional",resting,{resting=it})

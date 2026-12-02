@@ -76,7 +76,7 @@ fun RouteMap(points:List<TrackPoint>,online:Boolean,modifier:Modifier=Modifier,f
                     map.overlays.add(line)
                 }
                 points.firstOrNull()?.let{p->map.overlays.add(Marker(map).apply{position=GeoPoint(p.lat,p.lon);title="Start";setAnchor(Marker.ANCHOR_CENTER,Marker.ANCHOR_BOTTOM)})}
-                points.lastOrNull()?.let{p->map.overlays.add(Marker(map).apply{position=GeoPoint(p.lat,p.lon);title=if(followPosition)"Aktuelle Position"else "Ziel / letzter Punkt";setAnchor(Marker.ANCHOR_CENTER,Marker.ANCHOR_BOTTOM)})}
+                points.lastOrNull()?.let{p->map.overlays.add(Marker(map).apply{position=GeoPoint(p.lat,p.lon);title=if(followPosition)"Aktuelle Position" else "Ziel / letzter Punkt";setAnchor(Marker.ANCHOR_CENTER,Marker.ANCHOR_BOTTOM)})}
                 map.overlays.add(CopyrightOverlay(map.context).apply{setTextSize(13);setTextColor(android.graphics.Color.BLACK);setAlignBottom(true)})
             }
             val last=points.lastOrNull()
@@ -98,7 +98,7 @@ fun RouteMap(points:List<TrackPoint>,online:Boolean,modifier:Modifier=Modifier,f
             map.invalidate()
         })
         if(followPosition)IconButton(onClick={following=!following},modifier=Modifier.align(Alignment.TopEnd).padding(8.dp).background(Ink.copy(alpha=.9f),CircleShape)){
-            Icon(Icons.Outlined.MyLocation,if(following)"Position wird gefolgt"else "Position folgen",tint=if(following)Lime else Cream)
+            Icon(Icons.Outlined.MyLocation,if(following)"Position wird gefolgt" else "Position folgen",tint=if(following)Lime else Cream)
         }
     }
 }

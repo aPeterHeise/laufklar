@@ -11,7 +11,7 @@ data class DailyPlan(
     val startingPaceKnown:Boolean = true, val tempoBlock: String? = null
 ){
     fun phases(workout:Workout):List<Phase> = when(workout){
-        Workout.EASY,Workout.LONG->listOf(Phase("Ankommen",300),Phase(if(workout==Workout.LONG)"Ausdauer sammeln"else "Deine Runde",0))
+        Workout.EASY,Workout.LONG->listOf(Phase("Ankommen",300),Phase(if(workout==Workout.LONG)"Ausdauer sammeln" else "Deine Runde",0))
         Workout.BASELINE->Training.fallback(workout)
         Workout.INTERVALS->buildList{add(Phase("10 Minuten aufwärmen",600));repeat(repetitions){n->add(Phase("Tempo ${n+1} von $repetitions",workSeconds,true));add(Phase("Locker erholen",120))};add(Phase("Locker auslaufen",600))}
     }
@@ -117,7 +117,7 @@ object AdaptiveTrainer {
         val reason=when{
             readiness==Readiness.UNWELL->"Heute ist Erholung empfohlen. Wenn du trotzdem aufzeichnest, bleibt dieser Lauf von Vergleichen mit erholten Läufen getrennt."
             readiness==Readiness.TIRED->"Du meldest Müdigkeit oder Hangover. Heute keine Intervalle; Erholung oder höchstens sehr locker."
-            returning->if(gap>=14)"Seit dem letzten Lauf sind $gap Tage vergangen. Kürzer und locker wieder einsteigen; dein Ziel bleibt bestehen."else "Nach deiner längeren Pause bleiben die ersten drei Einheiten kürzer und locker. Dein Ziel bleibt bestehen."
+            returning->if(gap>=14)"Seit dem letzten Lauf sind $gap Tage vergangen. Kürzer und locker wieder einsteigen; dein Ziel bleibt bestehen." else "Nach deiner längeren Pause bleiben die ersten drei Einheiten kürzer und locker. Dein Ziel bleibt bestehen."
             poor>=2->"Bei mehreren deiner letzten Läufe hat der Coach zum Entlasten geraten. Wir reduzieren zunächst die Belastung."
             loadHigh->"Deine letzten sieben Tage liegen über deinem bisherigen Umfang. Heute nicht weiter steigern."
             rest->"Deine letzten Läufe sprechen heute für Erholung. Der nächste Reiz wirkt besser, wenn du erholt bist."
@@ -161,6 +161,6 @@ object ResearchNorms {
         val row=rows.firstOrNull{age in it.from..it.to}?:return "Für dieses Alter zeigen wir aus der gewählten Studie keinen ausreichend belastbaren Zahlenvergleich. Es gibt keine allgemeine Laufzeit, die gesunde Menschen erreichen müssen."
         val median=if(male)row.maleMedian else row.femaleMedian
         if(median==null)return "Die passende Vergleichsgruppe war sehr klein. Deshalb zeigen wir hier keine scheinpräzise Normzeit."
-        return "Orientierung: ${if(male)"Männer"else "Frauen"} ${row.from}–${row.to} Jahre berichteten in einer Studie mit brasilianischen Freizeitläufern als Bestpace im Median ${Metrics.pace(median)} min/km (n=${if(male)row.maleN else row.femaleN}). Verschiedene Distanzen, Selbstauskunft, keine repräsentative Bevölkerungsnorm. Kein Gesundheits-Soll und keine Vorhersage für deine Zieldistanz. Quelle: Thuany et al., 2021, Tabelle 2."
+        return "Orientierung: ${if(male)"Männer" else "Frauen"} ${row.from}–${row.to} Jahre berichteten in einer Studie mit brasilianischen Freizeitläufern als Bestpace im Median ${Metrics.pace(median)} min/km (n=${if(male)row.maleN else row.femaleN}). Verschiedene Distanzen, Selbstauskunft, keine repräsentative Bevölkerungsnorm. Kein Gesundheits-Soll und keine Vorhersage für deine Zieldistanz. Quelle: Thuany et al., 2021, Tabelle 2."
     }
 }
