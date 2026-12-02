@@ -31,7 +31,7 @@ object Codec {
         put("motion",JSONArray(r.motion.map{JSONArray(listOf(it.time,it.elapsed,it.meters,it.speed,it.grade))}))
         put("pauses",JSONArray(r.pauses.map{JSONArray(listOf(it.from,it.until))}))
         put("phases",JSONArray(r.phases.map{JSONArray(listOf(it.name,it.duration,it.intense))}));put("targetPace",r.targetPace);put("reason",r.coachReason);put("readiness",r.readiness)
-        put("rpe",r.rpe); put("note",r.note); put("export",r.exportStatus); put("revision",r.revision); put("exportedRevision",r.exportedRevision); put("recovered",r.recovered)
+        put("note",r.note); put("export",r.exportStatus); put("revision",r.revision); put("exportedRevision",r.exportedRevision); put("recovered",r.recovered)
         put("openEnded",r.openEnded);put("plannedSeconds",r.plannedSeconds);put("coachMission",r.coachMission);put("coachOutcome",r.coachOutcome);put("referenceRunId",r.referenceRunId)
         put("coachEvents",JSONArray(r.coachEvents.map {
             JSONArray(listOf(it.elapsed,it.kind.name,it.text)).apply { it.speedUpBelow?.let { limit -> put(limit) } }
@@ -39,7 +39,6 @@ object Codec {
         put("sessionPlan",r.sessionPlan?.let(CoachingCodec::session))
         put("missionAttempts",JSONArray(r.missionAttempts.map(CoachingCodec::attempt)))
         put("summary",r.summary?.let(CoachingCodec::summary))
-        put("missionFeedback",r.missionFeedback?.name)
         put("unusualConditions",r.unusualConditions)
         r.cooldown?.let { c -> put("cooldown",JSONObject().apply {
             put("start",c.started);put("end",c.ended);put("startBpm",c.startBpm);put("rest",c.restingHr);put("state",c.state.name)
@@ -54,7 +53,7 @@ object Codec {
         zoneBounds=j.getJSONArray("bounds").let{a->List(a.length()){a.getInt(it)}}, estimatedZones=j.optBoolean("estimated",true),
         points=array(j,"points"){TrackPoint(it.getLong(0),it.getDouble(1),it.getDouble(2),it.getDouble(3),it.getDouble(4),it.getInt(5),it.optionalDouble(6),it.optionalDouble(7))},
         pulses=array(j,"pulses"){Pulse(it.getLong(0),it.getDouble(1),it.getInt(2))},motion=array(j,"motion"){Motion(it.getLong(0),it.getDouble(1),it.getDouble(2),it.optionalDouble(3),it.optionalDouble(4))},
-        pauses=array(j,"pauses"){PauseSpan(it.getLong(0),it.getLong(1))},rpe=if(j.has("rpe"))j.getInt("rpe")else null,note=j.optString("note"),exportStatus=j.optString("export","Noch nicht geteilt"),revision=j.optLong("revision",1),exportedRevision=j.optLong("exportedRevision",0),recovered=j.optBoolean("recovered"), phases=array(j,"phases"){Phase(it.getString(0),it.getInt(1),it.getBoolean(2))},targetPace=j.optInt("targetPace",345),coachReason=j.optString("reason"),readiness=j.optString("readiness","READY"),
+        pauses=array(j,"pauses"){PauseSpan(it.getLong(0),it.getLong(1))},note=j.optString("note"),exportStatus=j.optString("export","Noch nicht geteilt"),revision=j.optLong("revision",1),exportedRevision=j.optLong("exportedRevision",0),recovered=j.optBoolean("recovered"), phases=array(j,"phases"){Phase(it.getString(0),it.getInt(1),it.getBoolean(2))},targetPace=j.optInt("targetPace",345),coachReason=j.optString("reason"),readiness=j.optString("readiness","READY"),
         openEnded=j.optBoolean("openEnded"),plannedSeconds=if(j.has("plannedSeconds"))j.getInt("plannedSeconds")else null,
         coachMission=j.optString("coachMission"),coachOutcome=j.optString("coachOutcome"),referenceRunId=j.optString("referenceRunId").takeIf{it.isNotBlank()},
         coachEvents=array(j,"coachEvents"){CoachEvent(it.getDouble(0),CueKind.valueOf(it.getString(1)),it.getString(2),
@@ -62,7 +61,6 @@ object Codec {
         sessionPlan=j.optJSONObject("sessionPlan")?.let(CoachingCodec::session),
         missionAttempts=j.items("missionAttempts"){a,i->CoachingCodec.attempt(a.getJSONObject(i))},
         summary=j.optJSONObject("summary")?.let(CoachingCodec::summary),
-        missionFeedback=j.optString("missionFeedback").takeIf { it.isNotEmpty() }?.let(MissionFeedback::valueOf),
         unusualConditions=j.optBoolean("unusualConditions"),
         cooldown=j.optJSONObject("cooldown")?.let { c -> Cooldown(
             started=c.getLong("start"),startBpm=c.getInt("startBpm"),restingHr=if(c.has("rest"))c.getInt("rest")else null,

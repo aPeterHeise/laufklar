@@ -181,7 +181,7 @@ fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minu
                 Eyebrow("Dein Trainer · ${plan.focus.label}",Lime)
                 Text(learning.description(mode),color=Muted,fontSize=13.sp,lineHeight=20.sp)
                 learning.latest?.let { Text("Letzte Referenz: ${dateText(it)}",fontSize=12.sp,color=Muted) }
-                target?.let { Text("${it.low}–${it.high} bpm · ${it.source.label}",fontSize=12.sp,color=Muted) }
+                target?.let { Text("${it.low}–${it.high} bpm · ${it.source.label}",fontSize=14.sp,color=Lime) }
                 if(points>0) Text("$points Missionspunkte · Rhythmus, Belastung steuern und Tempo aufbauen",fontSize=12.sp,color=Lime)
                 badges.forEach { Text(it,color=Lime,fontSize=12.sp) }
                 if(plan.restRecommended || readiness!=Readiness.READY) Text(plan.reason,color=Muted,fontSize=13.sp,lineHeight=20.sp)
@@ -485,11 +485,10 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
     var edit by remember{mutableStateOf(false)};var remove by remember{mutableStateOf(false)};var busy by remember{mutableStateOf(false)}
     var km by remember(run.id){mutableStateOf(if(run.distance>0)"%.2f".format(Locale.GERMANY,run.distance/1000)else "")}
     var unusual by remember(run.id){ mutableStateOf(run.unusualConditions) }
-    var difficulty by remember(run.id){ mutableStateOf(run.missionFeedback) }
     var confirmedStrides by remember(run.id) {
         mutableStateOf(run.missionAttempts.any { it.id==MissionId.M08 && it.state==MissionState.SUCCEEDED })
     }
-    var rpe by remember(run.id){mutableStateOf(run.rpe?.toString()?:"")};var note by remember(run.id){mutableStateOf(run.note)};var error by remember{mutableStateOf<String?>(null)}
+    var note by remember(run.id){mutableStateOf(run.note)};var error by remember{mutableStateOf<String?>(null)}
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->if(uri!=null)scope.launch{runCatching{withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(Codec.run(run).toString(2).toByteArray())}?:error("Datei nicht geöffnet")}}.onSuccess{onNotice("JSON-Datei exportiert. Diese Datei enthält unverschlüsselte Laufdaten.")}.onFailure{onNotice("Export fehlgeschlagen")}}}
     val gpx=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")){uri->if(uri!=null)scope.launch{runCatching{withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri)?.use{it.write(gpx(run).toByteArray())}?:error("Datei nicht geöffnet")}}.onSuccess{onNotice("GPS-Track exportiert")}.onFailure{onNotice("GPX-Export fehlgeschlagen")}}}
     Page{
@@ -528,7 +527,13 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
             }
         }
         run.summary?.let { summary -> RunSummaryCard(run, summary, profile.audio) }
-        CardBlock{Eyebrow("Wie hat es sich angefühlt?");Text(run.rpe?.let{"Belastung $it / 10"}?:"Noch keine Einschätzung");if(run.note.isNotBlank())Text(run.note,color=Muted);OutlinedButton(onClick={edit=true},modifier=Modifier.fillMaxWidth()){Text(if(run.mode==RunMode.TREADMILL)"Distanz & Belastung ergänzen"else "Belastung & Notiz ergänzen")}}
+        CardBlock{
+            Eyebrow("Laufdetails")
+            if(run.note.isNotBlank())Text(run.note,color=Muted)
+            OutlinedButton(onClick={edit=true},modifier=Modifier.fillMaxWidth()){
+                Text(if(run.mode==RunMode.TREADMILL)"Distanz & Notiz bearbeiten" else "Notiz bearbeiten")
+            }
+        }
         CardBlock{
             Eyebrow("Health Connect");Text(run.exportStatus,color=Muted,fontSize=13.sp)
             if(run.exportedRevision in 1 until run.revision)Text("Änderungen noch nicht geteilt",color=Peach,fontSize=12.sp)
@@ -540,15 +545,6 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
     }
     if(edit)AlertDialog(onDismissRequest={edit=false},title={Text("Lauf ergänzen")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
         if(run.mode==RunMode.TREADMILL)Field("Enddistanz am Laufband · km",km,{km=it})
-        Field("Belastung 1–10 (optional)",rpe,{rpe=it})
-        if(run.missionAttempts.any { it.startedAt != null }) {
-            Text("Wie war die Aufgabe?",color=Muted,fontSize=13.sp)
-            Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                MissionFeedback.entries.forEach { value ->
-                    FilterChip(selected=difficulty==value,onClick={difficulty=if(difficulty==value)null else value},label={Text(value.label,fontSize=11.sp)})
-                }
-            }
-        }
         if(run.missionAttempts.any { it.id==MissionId.M08 && it.measuredFraction==1.0 &&
                     it.state in listOf(MissionState.PARTIAL,MissionState.SUCCEEDED) }) {
             Toggle("Steigerungen ausgeführt","Bestätigt deine Ausführung zusätzlich zu den Bewegungsdaten.",confirmedStrides,{confirmedStrides=it})
@@ -556,12 +552,11 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
         Toggle("Ungewöhnliche Bedingungen","Zum Beispiel starke Wärme, Wind oder ungewohntes Gelände.",unusual,{unusual=it})
         Field("Notiz: Wetter, Steigung, Tagesform …",note,{note=it},false);error?.let{Text(it,color=Peach)}
     }},confirmButton={TextButton(onClick={
-        val distance=km.replace(',','.').toDoubleOrNull();val effort=rpe.toIntOrNull()
+        val distance=km.replace(',','.').toDoubleOrNull()
         when{run.mode==RunMode.TREADMILL&&(distance==null||!distance.isFinite()||distance !in .01..200.0)->error="Bitte 0,01 bis 200 km eingeben."
-            rpe.isNotBlank()&&(effort==null||effort !in 1..10)->error="Belastung zwischen 1 und 10 eingeben."
             else->scope.launch {
                 val edits = RunEdits(if (run.mode == RunMode.TREADMILL) distance!! * 1000 else null,
-                    effort, note, unusual, difficulty, confirmedStrides)
+                    note, unusual, confirmedStrides)
                 val refreshed = try {
                     repo.editRun(run.id, edits)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {

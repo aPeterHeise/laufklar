@@ -17,7 +17,7 @@ class CoachingV2Test {
             Motion(start + t * 1000L, t.toDouble(), meters, if (t > changeAt) 1000 / paceAfter else 1000 / paceBefore)
         }
         return Run(started = start, ended = start + seconds * 1000L, mode = RunMode.OUTDOOR, workout = Workout.EASY,
-            activeSeconds = seconds.toDouble(), meters = motion.last().meters, zoneBounds = profile.bounds, rpe = 3,
+            activeSeconds = seconds.toDouble(), meters = motion.last().meters, zoneBounds = profile.bounds,
             motion = motion,
             points = motion.map { TrackPoint(it.time, it.elapsed, 50 + it.meters / 111194.93, 10.0, 4.0, 0) },
             pulses = (0..seconds).map { Pulse(start + it * 1000L, it.toDouble(), hr(it)) })
@@ -33,7 +33,7 @@ class CoachingV2Test {
 
     @Test fun threeSuitableRunsLearnDespiteAnExistingProfilePace() {
         val history = listOf(4, 8, 12).map { trace(start = origin - it * AdaptiveTrainer.DAY) }
-        assertNull(LearningEvaluator.evaluate(history.map { it.copy(rpe = null) }, RunMode.OUTDOOR, origin).observedPace)
+        assertNull(LearningEvaluator.evaluate(history.take(2), RunMode.OUTDOOR, origin).observedPace)
         val learned = LearningEvaluator.evaluate(history, RunMode.OUTDOOR, origin)
         assertEquals(3, learned.runIds.size)
         assertEquals(390, learned.observedPace)

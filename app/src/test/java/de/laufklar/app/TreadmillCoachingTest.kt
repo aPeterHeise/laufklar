@@ -22,14 +22,29 @@ class TreadmillCoachingTest {
     private fun coach(history: List<Run> = emptyList(), p: Profile = profile) = SessionCoach(
         MissionPlanner.create(p, history, RunMode.TREADMILL, Readiness.READY, Workout.EASY, null, false, start), history, p)
 
-    @Test fun oneLegacyRunWithoutRatingProvidesProvisionalRangeForSecondSession() {
+    @Test fun anExistingRunWithLegacyRatingsSuppliesTheRangeAtTheNextStart() {
+        val saved = trace(start - AdaptiveTrainer.DAY, hr = 116, grade = null, pace = 554.0)
+        val previous = Codec.run(Codec.run(saved).put("rpe", 6).put("missionFeedback", "TOO_HARD"))
+        assertEquals(saved, previous)
+        assertFalse(Codec.run(previous).has("rpe"))
+        assertFalse(Codec.run(previous).has("missionFeedback"))
+
+        val plan = WorkoutPlanning(profile, listOf(previous), RunMode.TREADMILL, Readiness.READY, start)
+            .confirmStart(Workout.EASY, null, false, null)!!
+        assertEquals(listOf(previous.id), plan.learning.runIds)
+        assertEquals(PulseTarget(108, 124, TargetSource.OBSERVED_EASY), plan.pulseTarget)
+        val cue = SessionCoach(plan, listOf(previous), profile).update(at(trace(), 0), start)!!
+        assertTrue(cue.text.contains("108 bis 124 Schlägen"))
+        assertFalse(cue.text.contains("erste"))
+    }
+
+    @Test fun anotherConsistentRunRefinesTheProvisionalRange() {
         val previous = trace(start - AdaptiveTrainer.DAY, hr = 135, grade = null)
         val learning = LearningEvaluator.evaluate(listOf(previous), RunMode.TREADMILL, start)
         assertEquals(PulseTarget(127, 143, TargetSource.OBSERVED_EASY), learning.target)
-        val next = trace(start, hr = 139, grade = 2.0).copy(rpe = 3)
+        val next = trace(start, hr = 139, grade = 2.0)
         val updated = LearningEvaluator.evaluate(listOf(next, previous), RunMode.TREADMILL, start + 800_000)
-        assertEquals(PulseTarget(129, 145, TargetSource.OBSERVED_EASY), updated.target)
-        assertNull(LearningEvaluator.evaluate(listOf(previous.copy(rpe = 7)), RunMode.TREADMILL, start).target)
+        assertEquals(PulseTarget(132, 142, TargetSource.OBSERVED_EASY), updated.target)
         assertNull(LearningEvaluator.evaluate(listOf(previous.copy(pulses = emptyList())), RunMode.TREADMILL, start).target)
     }
 
@@ -94,7 +109,7 @@ class TreadmillCoachingTest {
     }
 
     @Test fun treadmillPreviewIgnoresTheOutdoorStridesSetting() {
-        val history = listOf(4, 8, 12).map { trace(start - it * AdaptiveTrainer.DAY).copy(rpe = 3) }
+        val history = listOf(4, 8, 12).map { trace(start - it * AdaptiveTrainer.DAY) }
         val planning = WorkoutPlanning(profile.copy(intensityReady = true), history,
             RunMode.TREADMILL, Readiness.READY, start)
         val preview = planning.preview(Workout.INTERVALS, 23, openPath = true)

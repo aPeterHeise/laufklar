@@ -123,8 +123,12 @@ internal object CoachingCodec {
     fun summary(j: JSONObject) = RunSummary(j.getString("id"), j.getDouble("distance"), j.getDouble("active"),
         j.getDouble("total"), j.optJSONObject("comparison")?.let(::comparison), j.optString("why"),
         j.optInt("favorable"), j.integer("drop"), j.integer("delay"),
-        RecoveryMethod.valueOf(j.optString("recovery", "UNKNOWN")), j.getString("next"), j.getString("audio"),
+        RecoveryMethod.valueOf(j.optString("recovery", "UNKNOWN")), currentSummaryText(j.getString("next")),
+        currentSummaryText(j.getString("audio")),
         SummarySpeech.valueOf(j.optString("speech", "AVAILABLE")), j.optInt("version", 1),
         j.optJSONArray("lastRound")?.let { RoundFacts(it.getString(0),it.getLong(1),it.getDouble(2),it.getDouble(3),it.getDouble(4)) },
         j.optJSONArray("cooldownComparison")?.let { RecoveryComparison(it.getLong(0),it.getInt(1)) })
+
+    private fun currentSummaryText(text: String) = text.replace(
+        "Ergänze dein Belastungsgefühl für den nächsten Trainingsvorschlag.", SummaryBuilder.NEXT_EASY)
 }
