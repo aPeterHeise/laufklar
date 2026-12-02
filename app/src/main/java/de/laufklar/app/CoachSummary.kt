@@ -55,6 +55,12 @@ object ComparisonEngine {
     }
 
     fun evaluate(run: Run, history: List<Run>, trend: Boolean = false): ComparisonEvaluation {
+        if (run.mode == RunMode.TREADMILL) {
+            val belt = TreadmillComparison.evaluate(run, history, trend)
+            val match = belt.match?.takeIf { it.kind == BeltMatch.EXACT }
+            return ComparisonEvaluation(match?.asRunComparison(belt.reference!!),
+                (belt.match?.explanation ?: belt.reason).label)
+        }
         if (run.unusualConditions)
             return ComparisonEvaluation(reason = "Ungewöhnliche Bedingungen. Dieses Mal bleiben die Laufdaten ohne Leistungsvergleich.")
         if (run.readiness != Readiness.READY.name)
@@ -65,40 +71,15 @@ object ComparisonEngine {
         }.sortedByDescending { it.started }.take(12).toList()
         if (candidates.isEmpty()) return ComparisonEvaluation(reason = "Ein früherer Lauf mit passender Tagesform und passendem Auftrag fehlt.")
         if (run.hasTempoWork()) return ComparisonEvaluation(reason = "Tempoabschnitte werden als eigene Missionen ausgewertet.")
-        val windows = if (run.mode == RunMode.TREADMILL) beltSections(run) else emptyList()
-        fun match(old: Run) = if (run.mode == RunMode.TREADMILL) compareBelt(windows, old) else compare(run, old)
+        fun match(old: Run) = compare(run, old)
         val matches = if (trend) candidates.asSequence().mapNotNull(::match).take(3).toList() else
             listOfNotNull(candidates.firstNotNullOfOrNull(::match))
         val latest = matches.firstOrNull()
-            ?: return ComparisonEvaluation(reason = if (run.mode == RunMode.TREADMILL)
-                "Für einen Laufbandvergleich fehlen ruhige Drei-Minuten-Abschnitte mit Puls, Tempo und gleicher eingetragener Steigung."
-            else "Es fehlen mindestens 500 Meter und drei Minuten auf derselben Strecke mit durchgängigen Tempo- und Pulsdaten.")
+            ?: return ComparisonEvaluation(reason = "Es fehlen mindestens 500 Meter und drei Minuten auf derselben Strecke mit durchgängigen Tempo- und Pulsdaten.")
         val favorable = if (matches.size == 3) matches.count {
             it.kind == ComparisonKind.FASTER_AT_SIMILAR_PULSE || it.kind == ComparisonKind.LOWER_PULSE_AT_SIMILAR_PACE
         } else 0
         return ComparisonEvaluation(latest, favorableRuns = favorable)
-    }
-
-    private fun beltSections(run: Run): List<Section> {
-        if (run.motion.none { it.grade != null }) return emptyList()
-        val warmup = run.sessionPlan?.warmup ?: 480
-        return (warmup..(run.activeSeconds.toInt() - 180) step 180).mapNotNull { offset ->
-            val start = offset.toDouble()
-            LearningEvaluator.treadmillWindow(run, start, start + 180)
-        }
-    }
-
-    private fun compareBelt(windows: List<Section>, reference: Run): RunComparison? {
-        if (windows.isEmpty()) return null
-        val previous = beltSections(reference)
-        val (a, b) = windows.firstNotNullOfOrNull { current ->
-            previous.filter { abs(it.stableGrade!! - current.stableGrade!!) <= .25 && abs(it.from - current.from) <= 180 }
-                .minByOrNull { abs(it.from - current.from) }?.let { current to it }
-        } ?: return null
-        return RunComparison(reference.id, reference.started, listOf(ComparedSection(0.0, a.meters, a, b)),
-            a.pace, b.pace, a.hr!!, b.hr!!, classify(a.pace - b.pace, a.hr - b.hr),
-            reference.distance, reference.activeSeconds, (reference.ended!! - reference.started) / 1000.0,
-            false, referenceRevision = reference.revision)
     }
 
     private fun compatibleTargets(run: Run, old: Run): Boolean {
@@ -194,7 +175,7 @@ enum class RecoveryMethod(val label: String) {
     UNKNOWN("Nicht angegeben"), WALKING_SELF_REPORTED("Gehend"), STANDING_SELF_REPORTED("Stehend")
 }
 
-data class RoundFacts(val id: String, val date: Long, val distance: Double, val active: Double, val total: Double)
+data class RoundFacts(val id: String, val date: Long, val distance: Double, val active: Double, val total: Double, val mode: RunMode? = null)
 data class RecoveryComparison(val date: Long, val dropBpm: Int)
 
 data class RunSummary(
@@ -202,20 +183,23 @@ data class RunSummary(
     val comparison: RunComparison?, val comparisonReason: String, val favorableRuns: Int,
     val cooldownDrop: Int?, val cooldownDelaySeconds: Int?, val recovery: RecoveryMethod,
     val next: String, val audio: String, val speech: SummarySpeech = SummarySpeech.AVAILABLE,
-    val version: Int = 1, val lastRound: RoundFacts? = null, val cooldownComparison: RecoveryComparison? = null
+    val version: Int = 1, val lastRound: RoundFacts? = null, val cooldownComparison: RecoveryComparison? = null,
+    val beltComparison: BeltComparison? = null, val beltReason: BeltComparisonReason? = null, val beltTrend: BeltTrend? = null
 )
 
 object SummaryBuilder {
     internal const val NEXT_EASY = "Beim nächsten Lauf knüpfen wir an deine aufgezeichneten Abschnitte an."
 
-    fun build(run: Run, history: List<Run>): RunSummary {
-        val evaluation = ComparisonEngine.evaluate(run, history, trend = true)
+    fun build(run: Run, history: List<Run>, profile: Profile? = null): RunSummary {
+        val belt = if (run.mode == RunMode.TREADMILL) TreadmillComparison.evaluate(run, history, trend = true) else null
+        val evaluation = if (belt == null) ComparisonEngine.evaluate(run, history, trend = true) else ComparisonEvaluation()
         val cooldown = run.cooldown
         val earlier = history.filter { it.id != run.id && it.started < run.started && it.ended != null && !it.recovered }
             .sortedByDescending { it.started }
-        val lastRound = earlier.firstOrNull()?.let {
-            RoundFacts(it.id, it.started, it.distance, it.activeSeconds, (it.ended!! - it.started) / 1000.0)
-        }
+        val savedFacts = run.summary?.lastRound?.takeIf { it.mode == null || it.mode == run.mode }
+        val lastRound = earlier.firstOrNull { belt == null || it.mode == run.mode }?.let {
+            RoundFacts(it.id, it.started, it.distance, it.activeSeconds, (it.ended!! - it.started) / 1000.0, it.mode)
+        } ?: savedFacts
         val delay = cooldown?.let { ((it.started - (run.ended ?: it.started)) / 1000).toInt().coerceAtLeast(0) }
         val cooldownComparison = if (cooldown?.dropBpm != null && cooldown.recovery != RecoveryMethod.UNKNOWN &&
             delay != null && run.readiness == Readiness.READY.name && !run.unusualConditions) {
@@ -234,6 +218,10 @@ object SummaryBuilder {
         val last = finished.lastOrNull()
         val success = finished.lastOrNull { it.state == MissionState.SUCCEEDED }
         val next = when {
+            belt != null && profile != null ->
+                WorkoutPlanning(profile, (history + run).distinctBy { it.id }, run.mode,
+                    Readiness.entries.firstOrNull { it.name == run.readiness } ?: Readiness.READY,
+                    maxOf(run.ended ?: run.started, System.currentTimeMillis())).tempoAdvice
             run.readiness != Readiness.READY.name -> "Gib der Erholung Vorrang."
             run.hasTempoWork() -> "Beim nächsten Lauf sammeln wir ruhige Ausdauer."
             last?.state == MissionState.NOT_MET -> "Beim nächsten Versuch halten wir das Tempo gleichmäßiger."
@@ -246,7 +234,11 @@ object SummaryBuilder {
         val duration = if (minutes == 0) "$seconds Sekunden" else "$minutes Minuten und $seconds Sekunden"
         val mission = if (finished.isEmpty()) "Heute ohne ausgewertete Aufgabe."
             else finished.joinToString(" ") { "${it.id.title}. ${it.state.label}." }
-        val comparison = evaluation.result?.let {
+        val comparison = if (belt != null) {
+            val facts = lastRound?.let { "Beim letzten gespeicherten Lauf waren es ${Metrics.spokenKm(it.distance)} Kilometer in ${(it.active / 60).toInt()} Minuten und ${(it.active % 60).toInt()} Sekunden aktiver Zeit." }
+                ?: "Dein erster Laufbandlauf ist gespeichert."
+            listOf(facts, belt.match?.spoken() ?: belt.reason.label).joinToString(" ")
+        } else evaluation.result?.let {
             val pace = it.paceDelta
             val hr = it.hrDelta
             val tempo = if (pace == 0) "gleich schnell" else "${abs(pace)} Sekunden pro Kilometer ${if (pace < 0) "schneller" else "langsamer"}"
@@ -266,7 +258,9 @@ object SummaryBuilder {
             .filter { it.isNotBlank() }.joinToString(" ")
         return RunSummary("${run.id}:summary", run.distance, run.activeSeconds, total, evaluation.result,
             evaluation.reason, evaluation.favorableRuns, cooldown?.dropBpm, delay,
-            cooldown?.recovery ?: RecoveryMethod.UNKNOWN, next, audio, lastRound = lastRound, cooldownComparison = cooldownComparison)
+            cooldown?.recovery ?: RecoveryMethod.UNKNOWN, next, audio, lastRound = lastRound, cooldownComparison = cooldownComparison,
+            version = if (belt == null) 1 else 2, beltComparison = belt?.match,
+            beltReason = belt?.let { it.match?.explanation ?: it.reason }, beltTrend = belt?.trend)
     }
 
     fun badges(history: List<Run>): List<String> {

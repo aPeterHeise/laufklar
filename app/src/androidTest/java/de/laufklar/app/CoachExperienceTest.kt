@@ -23,8 +23,7 @@ class CoachExperienceTest {
         val run=Run(started=System.currentTimeMillis()-1800_000,mode=RunMode.TREADMILL,workout=Workout.EASY,
             activeSeconds=1800.0,meters=4000.0,zoneBounds=Profile().bounds,phases=plan.phases(Workout.EASY),openEnded=true)
         compose.activityRule.scenario.onActivity{it.setContent{MaterialTheme{ActiveScreen(run,Profile()){}}}}
-        compose.onNodeWithText("Offen").assertIsDisplayed()
-        compose.onNodeWithText("DEINE RUNDE").assertIsDisplayed()
+        compose.onNodeWithText("FREIES LAUFEN").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("TRAINING ABGESCHLOSSEN").assertDoesNotExist()
     }
 
@@ -34,25 +33,31 @@ class CoachExperienceTest {
         try {
             compose.runOnUiThread {
                 compose.activity.startForegroundService(Intent(compose.activity, RunService::class.java)
-                    .setAction(RunService.START).putExtra("mode", RunMode.TREADMILL.name))
+                    .setAction(RunService.START).putExtra("mode", RunMode.TREADMILL.name)
+                    .putExtra(RunService.BELT_INTENT, BeltIntent.FOUNDATION.name))
             }
             compose.waitUntil(10_000) { Live.run.value?.missionAttempts?.isNotEmpty() == true }
-            compose.onNodeWithText("Pulsanzeige").performClick()
+            compose.onNodeWithTag("treadmill-metrics").performTouchInput { swipeLeft() }
+            compose.onNodeWithText("Puls").assertIsSelected()
             compose.onNodeWithText("Zone 4 · Tempo").assertExists()
+            compose.onNodeWithTag("treadmill-metrics").performTouchInput { swipeRight() }
+            compose.onNodeWithText("Übersicht").assertIsSelected()
+            compose.onNodeWithText("Puls").performClick()
             repeat(3) {
                 compose.runOnUiThread { RunService.instance?.pulse(118) }
                 SystemClock.sleep(850)
             }
             compose.onNodeWithText("118").assertIsDisplayed()
-            compose.onNodeWithContentDescription("Tempo plus 0,5 km/h").performScrollTo().performClick()
-            compose.onNodeWithText("0 % übernehmen").performScrollTo().performClick()
-            compose.onNodeWithContentDescription("Steigung plus 0,5 %").performScrollTo().performClick()
+            assertEquals(0.0, Live.beltGrade.value!!, .001)
+            compose.onNodeWithContentDescription("Tempo um 0,1 km/h erhöhen").performScrollTo().performClick()
+            compose.onNodeWithText("0 % übernehmen").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Steigung um 0,5 Prozentpunkte erhöhen").performScrollTo().performClick()
             compose.waitUntil(10_000) { Live.run.value?.motion?.lastOrNull()?.grade == .5 }
-            assertEquals(.5, Live.beltSpeed.value, .001)
-            compose.onNodeWithText("Aufgabe überspringen").performScrollTo().performClick()
+            assertEquals(.1, Live.beltSpeed.value, .001)
+            compose.onNodeWithText("Frei weiterlaufen").performScrollTo().performClick()
             compose.waitUntil(10_000) { Live.run.value?.missionAttempts?.singleOrNull()?.state == MissionState.ABORTED }
-            compose.onNodeWithText("Aufgabe überspringen").assertDoesNotExist()
-            compose.onNodeWithText("Pulsanzeige").assertExists()
+            compose.onNodeWithText("Frei weiterlaufen").assertDoesNotExist()
+            compose.onNodeWithText("Puls").assertExists()
         } finally {
             if (Live.run.value != null) command(RunService.DISCARD)
             compose.waitUntil(10_000) { Live.run.value == null && RunService.instance == null }

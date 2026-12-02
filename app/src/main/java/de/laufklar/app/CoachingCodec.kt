@@ -29,6 +29,7 @@ internal object CoachingCodec {
 
     fun session(s: SessionPlan) = JSONObject().apply {
         put("intense", s.intense)
+        put("beltIntent", s.beltIntent?.name)
         put("warmup", s.warmup)
         put("openingPace", s.openingPace)
         put("target", s.pulseTarget?.let(::target))
@@ -48,7 +49,8 @@ internal object CoachingCodec {
         j.optJSONObject("target")?.let(::target), TargetSource.valueOf(j.getString("source")),
         j.integer("quietPace"), j.integer("tempoPace"), j.integer("seconds"),
         j.items("missions") { a, i -> MissionId.valueOf(a.getString(i)) }, j.getLong("seed"), j.optString("reason"),
-        learning(j.getJSONObject("learning")), j.optInt("extra"), j.optInt("version", 1))
+        learning(j.getJSONObject("learning")), j.optInt("extra"), j.optInt("version", 1),
+        BeltIntent.entries.firstOrNull { it.name == j.optString("beltIntent") })
 
     fun attempt(m: MissionAttempt) = JSONObject().apply {
         put("id", m.id.name)
@@ -72,6 +74,30 @@ internal object CoachingCodec {
         j.number("start"), j.number("startMeters"), j.number("end"), j.number("endMeters"), j.number("pace"), j.optString("result"),
         j.optInt("phase", -1), j.number("first"), j.number("second"), j.number("fraction"), j.integer("hrChange"),
         j.integer("segment"), j.optInt("version", 1))
+
+    private fun beltWindow(w: BeltWindow) = JSONArray(listOf(section(w.section), w.speedTenths, w.origin?.name))
+    private fun beltWindow(a: JSONArray) = BeltWindow(section(a.getJSONArray(0)), a.getInt(1),
+        GradeOrigin.entries.firstOrNull { it.name == a.optString(2) })
+
+    private fun beltComparison(c: BeltComparison) = JSONObject().apply {
+        put("id", c.referenceId)
+        put("revision", c.referenceRevision)
+        put("date", c.date)
+        put("kind", c.kind.name)
+        put("version", c.version)
+        put("pairs", JSONArray(c.pairs.map { JSONArray(listOf(beltWindow(it.current), beltWindow(it.previous))) }))
+    }
+
+    private fun beltComparison(j: JSONObject) = BeltComparison(j.getString("id"), j.getLong("revision"),
+        j.getLong("date"), BeltMatch.valueOf(j.getString("kind")), j.items("pairs") { a, i ->
+            a.getJSONArray(i).let { BeltPair(beltWindow(it.getJSONArray(0)), beltWindow(it.getJSONArray(1))) }
+        }, j.optInt("version", 1))
+
+    private fun beltTrend(t: BeltTrend) = JSONObject().put("speed", t.speedTenths).put("grade", t.grade)
+        .put("points", JSONArray(t.points.map { JSONArray(listOf(it.date, it.bpm)) }))
+
+    private fun beltTrend(j: JSONObject) = BeltTrend(j.getInt("speed"), j.getDouble("grade"),
+        j.items("points") { a, i -> a.getJSONArray(i).let { BeltTrendPoint(it.getLong(0), it.getDouble(1)) } })
 
     private fun section(s: Section) = JSONArray(listOf(s.from, s.until, s.meters, s.hr, s.coverage, s.loadFactor, s.stableGrade))
     private fun section(a: JSONArray) = Section(a.getDouble(0), a.getDouble(1), a.getDouble(2),
@@ -115,7 +141,10 @@ internal object CoachingCodec {
         put("next", s.next)
         put("audio", s.audio)
         put("speech", s.speech.name)
-        put("lastRound",s.lastRound?.let { JSONArray(listOf(it.id,it.date,it.distance,it.active,it.total)) })
+        put("lastRound",s.lastRound?.let { JSONArray(listOf(it.id,it.date,it.distance,it.active,it.total,it.mode?.name)) })
+        put("beltComparison", s.beltComparison?.let(::beltComparison))
+        put("beltReason", s.beltReason?.name)
+        put("beltTrend", s.beltTrend?.let(::beltTrend))
         put("cooldownComparison",s.cooldownComparison?.let { JSONArray(listOf(it.date,it.dropBpm)) })
         put("version", s.version)
     }
@@ -126,8 +155,11 @@ internal object CoachingCodec {
         RecoveryMethod.valueOf(j.optString("recovery", "UNKNOWN")), currentSummaryText(j.getString("next")),
         currentSummaryText(j.getString("audio")),
         SummarySpeech.valueOf(j.optString("speech", "AVAILABLE")), j.optInt("version", 1),
-        j.optJSONArray("lastRound")?.let { RoundFacts(it.getString(0),it.getLong(1),it.getDouble(2),it.getDouble(3),it.getDouble(4)) },
-        j.optJSONArray("cooldownComparison")?.let { RecoveryComparison(it.getLong(0),it.getInt(1)) })
+        j.optJSONArray("lastRound")?.let { RoundFacts(it.getString(0),it.getLong(1),it.getDouble(2),it.getDouble(3),it.getDouble(4), RunMode.entries.firstOrNull { mode -> mode.name == it.optString(5) }) },
+        j.optJSONArray("cooldownComparison")?.let { RecoveryComparison(it.getLong(0),it.getInt(1)) },
+        j.optJSONObject("beltComparison")?.let(::beltComparison),
+        BeltComparisonReason.entries.firstOrNull { it.name == j.optString("beltReason") },
+        j.optJSONObject("beltTrend")?.let(::beltTrend))
 
     private fun currentSummaryText(text: String) = text.replace(
         "Ergänze dein Belastungsgefühl für den nächsten Trainingsvorschlag.", SummaryBuilder.NEXT_EASY)

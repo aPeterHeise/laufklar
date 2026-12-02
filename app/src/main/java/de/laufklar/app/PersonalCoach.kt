@@ -23,7 +23,7 @@ class EffortMonitor {
 
     fun update(run: Run, profile: Profile, now: Long, intense: Boolean,
                limitOverride: Int? = null, estimatedTarget: Boolean = profile.estimated,
-               allowDrift: Boolean = true): EffortCue? {
+               allowDrift: Boolean = true, belt: Boolean = false): EffortCue? {
         if (lastWall?.let { now - it > 10_000 } == true) { aboveSince = null; belowSince = null }
         lastWall = now
         val hr = Metrics.freshHr(run.pulses, now)
@@ -46,12 +46,15 @@ class EffortMonitor {
         val sustained = aboveSince?.let { seconds - it >= 30 } == true
         val risingAgain = hr >= lastWarnedHr + 8
         val due = seconds - lastWarning >= if (active) 180 else 120
-        if (!sustained || !due || (active && reminders >= 2 && !risingAgain)) return null
+        if (!sustained || !due || (active && reminders >= 2 && (belt || !risingAgain))) return null
         // After two reminders, only a clear new rise or a new episode merits another interruption.
         if (active && explanationCount >= 2 && !risingAgain && seconds - lastWarning < 240) return null
         val responseTarget = if (!estimatedTarget && !drift) limit - 4 else hr - 8
         if (target == null) target = responseTarget
         lastWarning = seconds; lastWarnedHr = hr; reminders++; settlingUntil = seconds + 180
+        if (belt) return EffortCue(if (reminders == 1)
+            "Dein Puls bleibt seit einer halben Minute über dem oberen Zonenbereich. Nimm Tempo heraus, damit die Belastung sinkt."
+            else "Dein Puls bleibt bei $hr. Nimm bei Bedarf weiter Tempo heraus.")
         val text = when (explanationCount++) {
             0 -> if (estimatedTarget)
                 "${if(drift)"Dein Puls steigt bei gleichem oder ruhigerem Tempo."else "Dein Puls bleibt hoch: $hr."} Nimm Tempo heraus, zunächst Richtung ${target} Schläge. Das ist ein vorläufiges Entlastungsziel; deine persönlichen Grenzen sind noch geschätzt."
