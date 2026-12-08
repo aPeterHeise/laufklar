@@ -57,7 +57,7 @@ class EffortMonitor {
             else "Dein Puls bleibt bei $hr. Nimm bei Bedarf weiter Tempo heraus.")
         val text = when (explanationCount++) {
             0 -> if (estimatedTarget)
-                "${if(drift)"Dein Puls steigt bei gleichem oder ruhigerem Tempo."else "Dein Puls bleibt hoch: $hr."} Nimm Tempo heraus, zunächst Richtung ${target} Schläge. Das ist ein vorläufiges Entlastungsziel; deine persönlichen Grenzen sind noch geschätzt."
+                "${if(drift)"Dein Puls steigt bei gleichem oder ruhigerem Tempo." else "Dein Puls bleibt hoch: $hr."} Nimm Tempo heraus, zunächst Richtung ${target} Schläge. Das ist ein vorläufiges Entlastungsziel; deine persönlichen Grenzen sind noch geschätzt."
                 else "Puls $hr. Für diesen Abschnitt liegt dein Ziel unter $limit. Nimm Tempo heraus, bis du etwa ${target} erreichst."
             1 -> "Puls $hr. Noch etwas Tempo herausnehmen, Richtung ${target} Schläge. Ich melde mich, wenn der Puls wieder gesunken ist."
             else -> if (risingAgain) "Dein Puls steigt weiter auf $hr. Deutlich langsamer, bei Bedarf ein Stück gehen." else "Etwas langsamer."
@@ -159,7 +159,7 @@ class Coach(history: List<Run> = emptyList()) {
             }
             val text = when {
                 phase == null -> "Der geplante Trainingsteil ist geschafft. Wenn du noch unterwegs bist, begleite ich dich beim lockeren Weiterlaufen."
-                phase.intense && (effort.active || hr == null) -> "Der nächste Tempoabschnitt wäre dran. Bleib noch im ruhigen Tempo. ${if(hr==null)"Für eine Temposteigerung fehlt frischer Puls."else "Die Entlastung hat gerade Vorrang."}"
+                phase.intense && (effort.active || hr == null) -> "Der nächste Tempoabschnitt wäre dran. Bleib noch im ruhigen Tempo. ${if(hr==null)"Für eine Temposteigerung fehlt frischer Puls." else "Die Entlastung hat gerade Vorrang."}"
                 phase.intense -> "${phase.name}. ${phase.duration/60} Minuten kontrolliert zügig, Richtung ${Metrics.pace(run.targetPace.toDouble())} pro Kilometer."
                 else -> "${phase.name}. ${phase.duration/60} Minuten. Nimm dir die Erholung."
             }
@@ -178,7 +178,7 @@ class Coach(history: List<Run> = emptyList()) {
             if (!finishApproach && routeMatch.remaining in 100.0..550.0) {
                 finishApproach = true
                 val distance = (routeMatch.remaining/50).roundToInt()*50
-                return emit(run, CueKind.ROUTE, "Noch ungefähr $distance Meter bis zum Ende deiner zuletzt aufgezeichneten Strecke. Bring die Runde ${if(effort.active)"ruhig"else "gleichmäßig"} zu Ende.")
+                return emit(run, CueKind.ROUTE, "Noch ungefähr $distance Meter bis zum Ende deiner zuletzt aufgezeichneten Strecke. Bring die Runde ${if(effort.active)"ruhig" else "gleichmäßig"} zu Ende.")
             }
             if (!finishReached && routeMatch.remaining < 70) {
                 finishReached = true

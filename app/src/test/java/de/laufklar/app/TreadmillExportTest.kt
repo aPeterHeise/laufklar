@@ -31,8 +31,15 @@ class TreadmillExportTest {
         assertEquals(0.0, requireNotNull(current.stableGrade), 0.001)
     }
 
-    @Test fun comparisonSearchFindsTheCommonShortWindowWithoutInventingAnIncline() {
-        val summary = SummaryBuilder.build(currentRun, listOf(previousRun))
+    @Test fun finishingAFreeRunAutomaticallyFindsTheCommonShortWindow() {
+        val plan = WorkoutPlanning(Profile(), listOf(previousRun), RunMode.TREADMILL, Readiness.READY,
+            currentRun.started, BeltIntent.FREE)
+        val session = requireNotNull(plan.confirmStart(Workout.EASY, null, false, null))
+        assertTrue(session.missions.isEmpty())
+        assertNull(plan.confirmStart(Workout.LONG, null, false, null))
+        assertNull(plan.confirmStart(Workout.BASELINE, null, false, null))
+        val freeRun = currentRun.copy(sessionPlan = session, missionAttempts = emptyList(), summary = null)
+        val summary = requireNotNull(RunCompletion.complete(freeRun, listOf(previousRun), wantsAudio = false).run.summary)
         val match = requireNotNull(summary.beltComparison)
         val pair = match.pairs.single()
         assertEquals(BeltMatch.SHORT, match.kind)

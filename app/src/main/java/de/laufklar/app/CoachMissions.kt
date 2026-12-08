@@ -56,8 +56,10 @@ fun MissionId.beltPurpose() = when (this) {
     else -> "Übe kontrolliertes Tempo für dein Distanzziel."
 }
 
-enum class BeltIntent(val label: String) {
-    FREE("Frei laufen"), FOUNDATION("Grundlage üben"), TEMPO("Tempo üben");
+enum class BeltIntent(val label: String, val workout: Workout) {
+    FREE("Frei laufen", Workout.EASY),
+    FOUNDATION("Grundlage üben", Workout.EASY),
+    TEMPO("Tempo üben", Workout.INTERVALS);
 
     companion object {
         fun forWorkout(workout: Workout) = when (workout) {
@@ -108,7 +110,10 @@ internal class WorkoutPlanning(
     val learning = LearningEvaluator.evaluate(history, mode, now)
     val day = AdaptiveTrainer.plan(profile, history, mode, readiness, now, learning)
     val target = LearningEvaluator.target(profile, learning)
-    val available = day.available().filter { it != Workout.INTERVALS || learning.observedPace != null }
+    val available = day.available().filter { workout ->
+        (beltIntent == null || workout == Workout.EASY || workout == Workout.INTERVALS) &&
+            (workout != Workout.INTERVALS || learning.observedPace != null)
+    }
 
     val tempoAdvice: String
         get() = if (day.tempoBlock != null) day.tempoBlock
@@ -120,7 +125,7 @@ internal class WorkoutPlanning(
     private val tempoOverhead = warmup + startAllowance + 300
 
     fun confirmStart(workout: Workout, minutes: Int?, openPath: Boolean, confirmation: String?): SessionPlan? {
-        if (workout !in available && !(beltIntent != null && workout == Workout.BASELINE)) return null
+        if (workout !in available || (beltIntent != null && workout != beltIntent.workout)) return null
         val preview = preview(workout, minutes, openPath)
         if (workout == Workout.INTERVALS &&
             (confirmation == null || confirmation != preview.tempoConfirmation)) return null
@@ -143,7 +148,6 @@ internal class WorkoutPlanning(
         val previous = past.mapNotNull { it.sessionPlan?.missions?.firstOrNull() }.take(2).toSet()
         val options = when {
             intense -> tempoOptions
-            beltIntent != null && workout == Workout.BASELINE -> listOf(MissionId.M02)
             readiness != Readiness.READY || day.restRecommended -> listOf(MissionId.M02, MissionId.M04)
             else -> buildList {
                 addAll(listOf(MissionId.M01, MissionId.M02, MissionId.M04))

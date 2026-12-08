@@ -60,7 +60,7 @@ class HealthExporter(private val context:Context) {
             val records=mutableListOf<Record>(ExerciseSessionRecord(
                 startTime=start,startZoneOffset=startOffset,endTime=end,endZoneOffset=endOffset,
                 exerciseType=if(run.mode==RunMode.TREADMILL)ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL else ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
-                title="${run.workoutLabel()} · Laufklar",notes="Aktive Zeit: ${Metrics.duration(run.activeSeconds)}. ${if(run.mode==RunMode.TREADMILL)"Laufbanddistanz manuell / aus Eingabe geschätzt."else "GPS-Aufzeichnung."} ${run.cooldown?.let{c->c.dropBpm?.let{"Pulsabfall nach 60 Sekunden ab Speichern: $it bpm. ${c.score?.let{s->"Persönlicher Cooldown-Score: $s/100 (Anteil der Annäherung an den Ruhepuls)."}?:""}"}?:"Cooldown ohne auswertbaren 60-Sekunden-Endwert."}?:""} ${run.note}",
+                title="${run.workoutLabel()} · Laufklar",notes="Aktive Zeit: ${Metrics.duration(run.activeSeconds)}. ${if(run.mode==RunMode.TREADMILL)"Laufbanddistanz manuell / aus Eingabe geschätzt." else "GPS-Aufzeichnung."} ${run.cooldown?.let{c->c.dropBpm?.let{"Pulsabfall nach 60 Sekunden ab Speichern: $it bpm. ${c.score?.let{s->"Persönlicher Cooldown-Score: $s/100 (Anteil der Annäherung an den Ruhepuls)."}?:""}"}?:"Cooldown ohne auswertbaren 60-Sekunden-Endwert."}?:""} ${run.note}",
                 exerciseRoute=route,segments=run.pauses.filter{it.until>it.from}.map{ExerciseSegment(Instant.ofEpochMilli(it.from),Instant.ofEpochMilli(it.until),ExerciseSegment.EXERCISE_SEGMENT_TYPE_PAUSE)},metadata=meta("session")
             ))
             if(run.distance>0)records.add(DistanceRecord(start,startOffset,end,endOffset,Length.meters(run.distance),meta("distance",run.mode==RunMode.TREADMILL)))
@@ -79,7 +79,7 @@ class HealthExporter(private val context:Context) {
             val speeds=run.motion.filter{it.time>=run.started&&it.time<run.ended&&it.speed!=null&&it.speed>=0}.distinctBy{it.time}
             if(speeds.isNotEmpty())records.add(SpeedRecord(start,startOffset,end,endOffset,speeds.map{SpeedRecord.Sample(Instant.ofEpochMilli(it.time),Velocity.metersPerSecond(it.speed!!))},meta("speed",run.mode==RunMode.TREADMILL)))
             client.insertRecords(records)
-            status=if(repo.profile.value.shareRoute&&!includeRoute&&run.points.isNotEmpty())"Geteilt · Route nicht freigegeben"else "In Health Connect gespeichert"
+            status=if(repo.profile.value.shareRoute&&!includeRoute&&run.points.isNotEmpty())"Geteilt · Route nicht freigegeben" else "In Health Connect gespeichert"
             repo.exportResult(run.id,run.revision,status,success=true)
         }catch(e:CancellationException){throw e}
         catch(e:Exception){

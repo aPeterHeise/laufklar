@@ -4,13 +4,13 @@ Native Android-App für Outdoor-Läufe und Laufband, mit direktem Bluetooth-Live
 
 ## Installieren
 
-Die installierbare APK und ihre SHA-256-Prüfsumme findest du im [GitHub-Release v0.1.9](https://github.com/aPeterHeise/laufklar/releases/tag/v0.1.9). Die lokale persönliche Vorschau liegt unter `dist/laufklar-preview.apk`. Auf das Android-Telefon übertragen, dort öffnen und die Installation aus der verwendeten Datei-App erlauben. Android 14 oder neuer wird benötigt. Die APK ist für persönliches Sideloading signiert, keine Play-Store-Veröffentlichung. Bei Updates über die bestehende App installieren, nicht vorher deinstallieren: Deinstallation entfernt den lokalen Verlauf.
+Die veröffentlichte APK mit SHA-256-Prüfsumme findest du im [GitHub-Release v0.1.13](https://github.com/aPeterHeise/laufklar/releases/tag/v0.1.13). Eingeladene Tester können das Update auch über [Firebase App Distribution](https://appdistribution.firebase.google.com/) installieren. Laufklar benötigt Android 14 oder neuer. Installiere Updates über die bestehende App, damit der lokale Verlauf erhalten bleibt.
 
 1. In **Google Health → Verbindungen → Fitbit Air → Herzfrequenz teilen → Starten** die Übertragung aktivieren.
 2. In Laufklar **Pulssensor verbinden**, Bluetooth-Freigaben erteilen, das Air auswählen und gegebenenfalls die Android-Pairingabfrage bestätigen. Warten, bis Live-Puls erscheint.
-3. Unter **Profil → Audio-Coach → Ansage testen** die Stimme prüfen. Eine deutsche Offline-Stimme muss in Androids Sprachausgabe installiert sein.
+3. Unter **Profil → Audio-Coach → Ansage testen** die Stimme prüfen. Die App erzeugt Ansagen live mit einer installierten deutschen Offline-Stimme aus Androids Sprachausgabe.
 4. **Profil → Health Connect verbinden** öffnen und die Schreibrechte erteilen. GPS-Routen sind separat optional. Danach können andere freigegebene Apps die Aufzeichnung aus Health Connect lesen.
-5. Draußen präzisen Standort erlauben. Am Laufband Tempo und Steigung in der Live-Ansicht eintragen und bei Änderungen aktualisieren. Beim Beenden die tatsächliche Enddistanz vom Laufband eintragen oder die Schätzung übernehmen.
+5. Draußen präzisen Standort erlauben. Am Laufband das Bandtempo in der Live-Ansicht eintragen. Die Steigung beginnt bei 0 %. Passe beide Werte bei Änderungen am Gerät an. Beim Beenden die tatsächliche Enddistanz vom Laufband eintragen oder die Schätzung übernehmen.
 
 Ein **grüner Punkt vor dem Puls** zeigt an, dass die Verbindung steht und ein höchstens zehn Sekunden alter Messwert vorliegt. Bei fehlenden oder veralteten Werten ist der Punkt grau. Auf der Laufstartseite wird das gespeicherte Fitbit direkt verbunden, auch ohne neuen Bluetooth-Suchtreffer. Unter **Pulssensor verbinden → Gespeicherten Sensor verbinden** lässt sich die Verbindung neu aufbauen; **Sensor freigeben** trennt sie ausdrücklich.
 
@@ -32,17 +32,25 @@ Quelle: [Thuany et al. (2021), Running Pace Percentile Values for Brazilian Non-
 
 ## Persönlicher Audio-Coach
 
-**Meine Runde** begleitet deine gewohnte Strecke mit dem Auftrag „Ruhige Ausdauer“. Nach dem Aufwärmen wählt der Coach eine passende Aufgabe. Auf einer erkannten Runde kann eine kurze Abschlussmission hinzukommen. Du hörst Zwischenstände und das konkrete Ergebnis. Missionspunkte und Abzeichen honorieren die Durchführung. Die vier schnelleren Aufgaben sind Teil einer vor dem Start gewählten Tempoeinheit mit ausreichender Aufwärm- und Erholungszeit.
+**Meine Runde** begleitet draußen deine gewohnte Strecke mit dem Auftrag „Ruhige Ausdauer“. Nach dem Aufwärmen wählt der Coach eine passende Aufgabe. Auf einer erkannten Runde kann eine kurze Abschlussmission hinzukommen. Du hörst Zwischenstände und das konkrete Ergebnis. Missionspunkte und Abzeichen honorieren die Durchführung. Die vier schnelleren Aufgaben sind Teil einer vor dem Start gewählten Tempoeinheit mit ausreichender Aufwärm- und Erholungszeit.
 
-Die 500-Meter-Ansagen bleiben einstellbar. Der Coach erklärt den Puls anhand des heutigen Ziels und prüft eine empfohlene Temporeduktion erneut. Nach der Erholungsmessung folgt eine gespeicherte und erneut abspielbare Zusammenfassung mit Distanz, Zeit, Aufgaben und dem letzten passenden Streckenvergleich. **Länger laufen** nennt weiterhin einen unverbindlichen Umfang. Das Ende bestimmst du.
+Die 500-Meter-Ansagen bleiben einstellbar. Der Coach erklärt den Puls anhand des heutigen Ziels und prüft eine empfohlene Temporeduktion erneut. Nach der Erholungsmessung folgt eine gespeicherte und erneut abspielbare Zusammenfassung mit Distanz, Zeit, Aufgaben und dem letzten passenden Streckenvergleich. Draußen gibt **Länger laufen** einen unverbindlichen Umfang vor. Das Ende bestimmst du.
 
-Am Laufband meldet sich der Coach auch nach Zeit, unter anderem zur Hälfte und am Ende des Aufwärmens. Er erklärt die aktuelle Pulszone und gibt Hinweise zu Tempo oder Steigung. **Aufgabe überspringen** wechselt in einen freien Lauf mit weiterer Begleitung. Außerhalb einer aktiven Aufgabe kannst du zur **Pulsanzeige** mit Zeiger wechseln. Grün markiert den lockeren Richtwert, Orange zeigt Zone 4 zur Orientierung.
+## Laufband
 
-Die Aufgaben, Vergleichsregeln und Abnahmeszenarien stehen im [Coaching-Plan](docs/COACHING_V2_PLAN.md).
+- **Frei laufen** ist die Vorauswahl. Du bestimmst Tempo und Dauer und hörst Strecke und frischen Puls.
+- **Grundlage üben** startet nach dem Ankommen eine Aufgabe. Die Live-Ansicht zeigt Zweck, Restzeit und Ende. Mit „Frei weiterlaufen“ kannst du die Aufgabe beenden. Nach einer abgeschlossenen Grundaufgabe kannst du eine passende zweite Aufgabe starten.
+- **Tempo üben** bietet kontrolliert zügige Abschnitte mit Erholung. Die App richtet den Vorschlag am Profilziel aus und nennt den Grund, wenn Tempo heute nicht angeboten wird.
+
+Ankommen dauert höchstens fünf aktive Minuten. Wische im Metrikbereich zwischen **Übersicht** und **Puls**. Die Regler und die Aufgabenkarte bleiben dabei stehen. Ein Tap ändert das Bandtempo um 0,1 km/h. Gedrückthalten wiederholt den Schritt. Tippen auf den Wert öffnet die Direkteingabe. Tempovorgaben werden in km/h angesagt. Die gewöhnlichen Distanzansagen nennen die Strecke und, wenn verfügbar, den Puls.
+
+Nach dem Speichern vergleicht Laufklar jeden Laufbandlauf automatisch mit dem Verlauf, auch einen Lauf im Modus **Frei laufen**. Der Rückblick zeigt Strecke und aktive Zeit des letzten Laufbandlaufs. Falls geeignete Messdaten vorliegen, zeigt er zusätzlich den Puls bei vergleichbarer Bandbelastung.
+
+Die Outdoor-Aufgaben und ihre Auswahl beschreibt der [Coaching-Plan](docs/COACHING_V2_PLAN.md).
 
 ## Der Trainer im Alltag
 
-Draußen lernt der Trainer den Pulsrichtwert aus drei Läufen mit gleichmäßigen Abschnitten und ausreichend Pulsdaten. Am Laufband kann er bereits aus drei ruhigen Minuten mit stabilem Tempo und Puls einen vorläufigen Bereich ableiten. Für die Live-Ermittlung bitte auch die Steigung eintragen. Ein geeigneter gespeicherter Lauf kann den Richtwert für die zweite Einheit liefern. Neue geeignete Abschnitte helfen beim Nachjustieren. Bis dahin zeigt die App am Laufband die lockere Orientierung aus deinen Profilzonen.
+Draußen lernt der Trainer den Pulsrichtwert aus drei Läufen mit gleichmäßigen Abschnitten und ausreichend Pulsdaten. Am Laufband kann er bereits aus drei ruhigen Minuten mit stabilem Tempo und Puls einen vorläufigen Bereich ableiten. Für die Live-Ermittlung braucht die App das Bandtempo und eine stabile Steigung. Prüfe den Startwert von 0 %, wenn das Band geneigt ist. Ein geeigneter gespeicherter Lauf kann den Richtwert für die zweite Einheit liefern. Neue geeignete Abschnitte helfen beim Nachjustieren. Bis dahin zeigt die App am Laufband die lockere Orientierung aus deinen Profilzonen.
 
 Es gibt keinen 12-Wochen-Abschluss und keine automatische Zielverschärfung. Empfehlungen werden aus lokal aufgezeichneten Läufen neu berechnet:
 
@@ -52,7 +60,7 @@ Es gibt keinen 12-Wochen-Abschluss und keine automatische Zielverschärfung. Emp
 - **Wiedereinstieg:** nach mindestens 14 Tagen Pause die ersten drei Einheiten kürzen.
 - **Erholung:** wiederholte Entlastungshinweise, Müdigkeit und zu schnell gewachsener Umfang führen zu leichteren Vorschlägen.
 
-Vor dem Lauf kann die Tagesform angegeben werden. „Gesundheitlich angeschlagen“ steht unten auf der Startseite und empfiehlt Erholung, lässt eine Aufzeichnung aber zu. Leistungsvergleiche berücksichtigen nur gleiche Tagesform; angeschlagene oder müde Läufe verändern kein aus erholten Läufen gelerntes Ausgangstempo. Jeder Lauf zählt weiterhin zur Trainingsbelastung. Intensivere Einheiten sind erst nach der im Profil bestätigten Klärung der ärztlichen Rückfrage, mehreren Läufen und ausreichendem Abstand wählbar. Maximal eine Tempoeinheit innerhalb von sieben Tagen. Ein Ziel wird nur mit der **gesamten verstrichenen Zeit einschließlich Pausen** als erreicht erkannt; Outdoor und Laufband werden getrennt betrachtet.
+Die Tagesform lässt sich für Outdoor und Laufband getrennt auswählen. Die zusätzliche Option „Gesundheitlich angeschlagen“ steht beim Outdoor-Start und empfiehlt Erholung. Leistungsvergleiche berücksichtigen nur gleiche Tagesform; angeschlagene oder müde Läufe verändern kein aus erholten Läufen gelerntes Ausgangstempo. Jeder Lauf zählt weiterhin zur Trainingsbelastung. Intensivere Einheiten sind erst nach der im Profil bestätigten Klärung der ärztlichen Rückfrage, mehreren Läufen und ausreichendem Abstand wählbar. Maximal eine Tempoeinheit innerhalb von sieben Tagen. Ein Ziel wird nur mit der **gesamten verstrichenen Zeit einschließlich Pausen** als erreicht erkannt; Outdoor und Laufband werden getrennt betrachtet.
 
 Erfolgreiche, gut verträgliche Tempoaufgaben können später einen kleinen nächsten Schritt ermöglichen. Dafür wertet der Coach die gemessene Ausführung der Aufgabe und den Abstand zur letzten Tempoeinheit aus. Für eine automatische Temposteigerung braucht er verlässliche Messdaten. Dies ist ein nachvollziehbarer lokaler Regelalgorithmus, kein klinisch validierter oder cloudbasierter KI-Trainer.
 
@@ -66,14 +74,14 @@ Erfolgreiche, gut verträgliche Tempoaufgaben können später einen kleinen näc
 - Ungenaue GPS-Fixes und unrealistische Sprünge werden verworfen. Pausen und lange GPS-Lücken bilden getrennte Kartensegmente. Fehlende Strecke wird nicht erfunden.
 - Bluetooth Heart Rate Service 0x180D / Measurement 0x2A37, 8-/16-Bit-Werte, Kontaktstatus, Verbindungsanzeige und begrenzte Wiederverbindungsversuche.
 - Pulsglättung: Median der letzten 15 Sekunden, mindestens drei Werte, jüngster Wert maximal zehn Sekunden alt.
-- Optionale deutsche Ansagen alle 250, 500 oder 1000 m: Gesamtstrecke, letzte 60-Sekunden-Pace, Puls und Coaching. Gezielte, begrenzte Belastungshinweise und Rückmeldung bei gesunkenem Puls; Intervallwechsel nach Zeit. Ansagen werden nacheinander gesprochen, Kilometer ohne unnötige Nachkommanullen. Ohne verlässlichen Puls keine Beschleunigungsaufforderung.
-- Laufbandstrecke wird abschnittsweise aus eingegebener Geschwindigkeit × aktiver Zeit berechnet. Tempoänderungen gelten ab ihrer Eingabe, Pausen zählen nicht. Jeder neue Lauf beginnt ohne voreingestelltes Tempo. Ohne Tempoeingabe gibt es Zeit/Puls, aber keine Live-Distanz/Pace oder Distanzansagen. Beim Beenden lässt sich die tatsächliche Laufbanddistanz eintragen (0,01–200 km); leer bleibt es bei der Schätzung. Die Korrektur gilt bereits beim ersten Health-Connect-Export und lässt sich später in den Laufdetails ändern. Kein automatischer Zugriff auf das Laufband.
+- Optionale deutsche Distanzansagen alle 250, 500 oder 1000 m. Draußen können sie die letzte 60-Sekunden-Pace enthalten. Android erzeugt das Audio aus dem Ansagetext während des Laufs. Gezielte, begrenzte Belastungshinweise und Rückmeldung bei gesunkenem Puls; Intervallwechsel nach Zeit. Ansagen werden nacheinander gesprochen, Kilometer ohne unnötige Nachkommanullen. Ohne verlässlichen Puls keine Beschleunigungsaufforderung.
+- Laufbandstrecke wird abschnittsweise aus eingegebener Geschwindigkeit × aktiver Zeit berechnet. Tempoänderungen gelten ab ihrer Eingabe, Pausen zählen nicht. Jeder neue Laufbandlauf beginnt bei 0 % Steigung mit leerer Distanz. Die Distanzberechnung beginnt mit deiner Tempoeingabe. Beim Beenden lässt sich die tatsächliche Laufbanddistanz eintragen (0,01–200 km); leer bleibt es bei der Schätzung. Die Korrektur gilt bereits beim ersten Health-Connect-Export und lässt sich später in den Laufdetails ändern. Kein automatischer Zugriff auf das Laufband.
 - Aktive Zeit nutzt Androids monotone Uhr. Verschlüsselte Checkpoints alle fünf Sekunden. Bei Prozessabbruch wird beim nächsten Start bis zum letzten Checkpoint gerettet, nicht unsichtbar weitergerechnet. Die App setzt nach einem Neustart den Lauf nicht automatisch fort. Maximale Aufzeichnungsdauer sechs Stunden.
 - Historie mit rollierender Wochenübersicht, Karte, Pulskurve, Zonenzeit und Messabdeckung; Notizen, JSON-/GPX-Export, lokales Löschen.
 
 ## Entwicklung verstehen
 
-Passende Outdoor-Streckenabschnitte und ruhige Laufbandabschnitte mit gleicher eingetragener Steigung werden verglichen. Ausgewertet werden zusammenhängende Abschnitte mit mindestens 80 % Pulsabdeckung. Das Coaching schätzt die zusätzliche Belastung durch Steigung aus manueller Eingabe am Laufband oder geglätteten GPS-Höhendaten draußen. Die angezeigte Pace und Distanz folgen der Aufzeichnung. [Studie zum Energieaufwand bei Steigung und Gefälle](https://pubmed.ncbi.nlm.nih.gov/12183501/) · [Android-Dokumentation zur GPS-Höhengenauigkeit](https://developer.android.com/reference/android/location/Location#getVerticalAccuracyMeters())
+Für den Pulseffizienz-Index braucht Laufklar in beiden Läufen mindestens einen stabilen Drei-Minuten-Abschnitt bei gleichem Bandtempo und vergleichbarer aufgezeichneter Steigung. Die zusammenhängenden Abschnitte brauchen mindestens 80 % Pulsabdeckung. Der Vergleichslauf entspricht Index 100. Ein kürzerer Abschnitt, ein ähnliches Bandtempo oder eine fehlende Steigungsangabe kann einen beschreibenden Vergleich ergeben. Draußen vergleicht Laufklar passende Streckenabschnitte. Das Coaching schätzt die zusätzliche Belastung durch Steigung aus manueller Eingabe am Laufband oder geglätteten GPS-Höhendaten draußen. Die angezeigte Pace und Distanz folgen der Aufzeichnung. [Studie zum Energieaufwand bei Steigung und Gefälle](https://pubmed.ncbi.nlm.nih.gov/12183501/) · [Android-Dokumentation zur GPS-Höhengenauigkeit](https://developer.android.com/reference/android/location/Location#getVerticalAccuracyMeters())
 
 ## Cooldown
 
@@ -93,12 +101,12 @@ Health Connect bleibt auf dem Telefon. Andere Apps können nach ihrer eigenen Fr
 
 ## Build und Tests
 
-JDK 17, Android SDK Plattform 36, Build Tools 35.0.0. `ANDROID_HOME` setzen oder eine nicht eingecheckte `local.properties` mit `sdk.dir=...` anlegen.
+Für den Build werden JDK 17 und Android SDK 37.1 benötigt. Setze `ANDROID_HOME` oder trage den SDK-Pfad in der lokalen `local.properties` ein.
 
 ```sh
 ./gradlew assembleDebug testDebugUnitTest lintDebug connectedDebugAndroidTest assembleRelease
 ```
 
-Gradle 9.9.3 (Wrapper mit SHA-256), Android Gradle Plugin 9.5.3, Kotlin 2.4.21 und Compose BOM 2026.11.01. Für den Build werden JDK 17 und Android SDK 37.1 benötigt. `targetSdk` ist 36, `minSdk` ist 34. Der persönliche Release-Build ist mit dem lokalen Debug-Schlüssel signiert. Für eine Play-Veröffentlichung sind ein dauerhaft gesicherter Release-Schlüssel, passende Health-/Foreground-Service-Erklärungen und weitere Geräteprüfungen erforderlich.
+Der aktuelle Quellstand verwendet Gradle 9.9.3 (Wrapper mit SHA-256), Android Gradle Plugin 9.5.3, Kotlin 2.5.0 und Compose BOM 2026.12.00. `targetSdk` ist 36, `minSdk` ist 34. Der persönliche Release-Build ist mit dem lokalen Debug-Schlüssel signiert. Für eine Play-Veröffentlichung sind ein dauerhaft gesicherter Release-Schlüssel, passende Health-/Foreground-Service-Erklärungen und weitere Geräteprüfungen erforderlich.
 
 Siehe `VALIDATION.md` für tatsächlich ausgeführte Prüfungen und `RESEARCH.md` für Forschung und Grenzen. Verbindung mit dem echten Fitbit Air, empfangener Live-Puls und hörbare deutsche Testansage wurden am Pixel bestätigt. GPS-Qualität unter Bewegung, längere Bluetooth-Verbindungen, Kopfhörer mit Musik und Akkulaufzeit bleiben praktische Laufprüfungen.
