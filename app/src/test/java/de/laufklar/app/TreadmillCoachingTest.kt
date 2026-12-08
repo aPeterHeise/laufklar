@@ -134,17 +134,48 @@ class TreadmillCoachingTest {
         assertEquals(comparison, CoachingCodec.comparison(CoachingCodec.comparison(comparison)))
     }
 
-    @Test fun freeRunHasFiveMinuteWarmupAndDistanceAnnouncementsWithoutPace() {
+    @Test fun freeRunOffersTwoEasyTasksWithoutPlanningAnEndOrRequiringPulse() {
         val full = trace(hr = 135)
         val plan = WorkoutPlanning(profile, emptyList(), RunMode.TREADMILL, Readiness.READY, start, BeltIntent.FREE)
             .confirmStart(Workout.EASY, null, false, null)!!
         assertEquals(300, plan.warmup)
-        assertTrue(plan.missions.isEmpty())
-        val coach = SessionCoach(plan.copy(pulseTarget = PulseTarget(108, 124, TargetSource.OBSERVED_EASY)), emptyList(), profile)
-        val cues = (0..800).mapNotNull { t -> coach.update(at(full, t), start + t * 1000L) }
+        assertNull(plan.seconds)
+        val first = plan.missions.single()
+        assertTrue(first in listOf(MissionId.M02, MissionId.M04))
+        val coach = SessionCoach(plan, emptyList(), profile)
+        val cues = (0..510).mapNotNull { t -> coach.update(at(full, t).copy(pulses = emptyList()), start + t * 1000L) }
         assertTrue(cues.any { it.kind == CueKind.DISTANCE })
-        assertTrue(cues.none { it.kind == CueKind.TASK || it.kind == CueKind.EFFORT || it.text.contains("Pace") })
-        assertTrue(coach.finish(full).missionAttempts.isEmpty())
+        assertTrue(cues.none { it.kind == CueKind.EFFORT || it.text.contains("Pace") })
+        val run = at(full, 510).copy(pulses = emptyList())
+        val snapshot = coach.snapshot(run)
+        assertEquals(300.0, snapshot.missionAttempts.single().startedAt!!, .001)
+        val offer = requireNotNull(snapshot.beltOffer)
+        assertNotEquals(first, offer.mission)
+        assertNotNull(coach.startBeltOffer(run, start + 510_000, offer))
+        assertEquals(510.0, coach.snapshot(run).missionAttempts.last().startedAt!!, .001)
+    }
+
+    @Test fun easySpeedUsesTheLatestMatchingRunAndSkipsMismatchedInclineOrPulse() {
+        val target = PulseTarget(113, 123, TargetSource.OBSERVED_EASY)
+        val previous = trace(start - 4 * AdaptiveTrainer.DAY, pace = 450.0)
+        val matching = trace(start - 3 * AdaptiveTrainer.DAY, pace = 400.0)
+        val otherPulse = trace(start - 2 * AdaptiveTrainer.DAY, hr = 138, pace = 350.0)
+        val otherGrade = trace(start - AdaptiveTrainer.DAY, grade = 2.0, pace = 360.0)
+        val current = trace()
+        val history = listOf(previous, otherGrade, otherPulse, matching, current)
+        assertEquals(90, lastEasyBeltSpeed(history, start, target, 0.0))
+        assertEquals(100, lastEasyBeltSpeed(history, start, target, 2.0))
+        assertNull(lastEasyBeltSpeed(history, start, target, 5.0))
+        assertNull(lastEasyBeltSpeed(listOf(matching.copy(pulses = emptyList())), start, target, 0.0))
+    }
+
+    @Test fun zoneThreeCanFitAnObservedRangeAndOtherwiseCallsForAPaceReduction() {
+        val target = PulseTarget(125, 139, TargetSource.OBSERVED_EASY)
+        assertTrue(zonePurpose(3).contains("Ausdauer"))
+        assertTrue(beltEasyAction(135, target, 3, 0.0).contains("Halte dein Tempo"))
+        assertTrue(beltEasyAction(143, target, 3, 0.0).contains("langsamer"))
+        assertTrue(beltEasyAction(143, target, 3, 2.0).contains("Steigung"))
+        assertFalse(beltEasyAction(118, target, 2, 0.0).contains("schneller"))
     }
 
     @Test fun boundedTaskEndsAndSecondTaskRequiresAnExplicitStart() {

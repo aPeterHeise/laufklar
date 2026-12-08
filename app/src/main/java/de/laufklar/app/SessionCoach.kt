@@ -301,7 +301,7 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
             val fits = !id.intense || timeLeft != null && timeLeft >= needed
             val needsPulse = id.intense || id == MissionId.M03
             if (recent != null && fits && (!needsPulse || hr != null && hr < profile.bounds[4])) {
-                val pace = if (id == MissionId.M04) (recent.pace + 25).coerceAtMost(1200.0) else recent.pace
+                val pace = beltMissionPace(id, recent.pace)
                 return emit(run, if (id.intense) CueKind.PHASE else CueKind.TASK, runner.start(id, run, pace, recent.hr))
             }
             if (t >= plan.warmup + 120 || !fits) {
@@ -314,15 +314,20 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
             }
         }
         if (runner.current == null && !effort.active && !driftEpisode && !resumed) {
-            if (plan.beltIntent == BeltIntent.FOUNDATION && run.workout != Workout.BASELINE && !offerClosed && runner.attempts.size == 1 &&
+            if (plan.beltIntent in listOf(BeltIntent.FREE, BeltIntent.FOUNDATION) && run.workout != Workout.BASELINE &&
+                !offerClosed && runner.attempts.size == 1 &&
                 runner.attempts.single().state in listOf(MissionState.SUCCEEDED, MissionState.NOT_MET)) {
                 val recent = stableBeltSection(run)
                 val remaining = run.plannedSeconds?.minus(t)
                 if (recent != null && (remaining == null || remaining >= 180)) {
-                    val id = if (remaining != null && remaining <= 215) MissionId.M06
-                        else if (runner.attempts.single().id == MissionId.M02 && plan.pulseTarget != null && hr != null) MissionId.M03
-                        else MissionId.M02
-                    beltOffer = BeltSpeed.roundedPace(recent.pace)?.let { BeltOffer(id, it) }
+                    val first = runner.attempts.single().id
+                    val id = when {
+                        plan.beltIntent == BeltIntent.FREE -> if (first == MissionId.M02) MissionId.M04 else MissionId.M02
+                        remaining != null && remaining <= 215 -> MissionId.M06
+                        first == MissionId.M02 && plan.pulseTarget != null && hr != null -> MissionId.M03
+                        else -> MissionId.M02
+                    }
+                    beltOffer = BeltSpeed.roundedPace(beltMissionPace(id, recent.pace))?.let { BeltOffer(id, it) }
                 } else beltOffer = null
             }
             belt.learn(snapshot(run))?.let {
@@ -338,6 +343,9 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
         nextDistance = milestone + profile.cueMeters
         return emit(run, CueKind.DISTANCE, "${Metrics.spokenKm(milestone)} Kilometer." + (hr?.let { " Puls $it." } ?: ""))
     }
+
+    private fun beltMissionPace(id: MissionId, pace: Double) =
+        if (id == MissionId.M04) (pace + 25).coerceAtMost(1200.0) else pace
 
     private fun startMission(run: Run, hr: Int?, match: RouteMatch?): String? {
         if (runner.attempts.size >= 2 || run.mode == RunMode.TREADMILL && runner.attempts.isNotEmpty()) return null

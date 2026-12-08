@@ -1,5 +1,6 @@
 package de.laufklar.app
 
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 fun zonePurpose(zone: Int): String = when (zone) {
@@ -106,9 +107,36 @@ fun beltTargetSource(plan: SessionPlan?, target: PulseTarget): String {
     }
 }
 
-fun beltTargetPosition(hr: Int, target: PulseTarget): String = when {
-    hr > target.high -> "Über dem lockeren Richtwert"
-    hr >= target.high - 2 -> "Am oberen Rand des lockeren Richtwerts"
-    hr < target.low -> "Unter dem lockeren Richtwert"
-    else -> "Im lockeren Richtwert"
+internal fun beltEasyAction(hr: Int, target: PulseTarget, zone: Int, grade: Double?): String = when {
+    hr > target.high || zone >= 4 -> if ((grade ?: 0.0) > 0) "Senke das Tempo oder die Steigung und warte, bis der Puls sinkt."
+        else "Lauf etwas langsamer und warte, bis der Puls sinkt."
+    hr < target.low -> "Du kannst locker weiterlaufen."
+    else -> "Halte dein Tempo, solange es sich locker anfühlt."
+}
+
+/** Entered band speed from the latest usable run at the current incline and easy pulse. */
+internal fun lastEasyBeltSpeed(history: List<Run>, before: Long, target: PulseTarget, grade: Double?): Int? {
+    if (grade == null) return null
+    return history.asSequence().filter {
+        it.mode == RunMode.TREADMILL && it.ended != null && it.started < before &&
+            !it.recovered && !it.unusualConditions && !it.hasTempoWork() && it.readiness == Readiness.READY.name
+    }.sortedByDescending { it.started }.firstNotNullOfOrNull findRun@ { run ->
+        val latest = run.motion.lastOrNull()?.elapsed ?: return@findRun null
+        val earliest = maxOf(120, (run.sessionPlan?.warmup ?: 0) / 2)
+        val range = target.low.toDouble()..target.high.toDouble()
+        ((latest.toInt() - 60) downTo earliest step 15).firstNotNullOfOrNull findSection@ { offset ->
+            val from = offset.toDouble()
+            val to = from + 60
+            val section = CoachingEvidence.time(run, from, to) ?: return@findSection null
+            val sectionGrade = section.stableGrade ?: return@findSection null
+            if (abs(sectionGrade - grade) > .5 || section.hr?.let { it in range } != true) return@findSection null
+            val speed = BeltSpeed.target(section.pace) ?: return@findSection null
+            val matching = CoachingEvidence.bandFraction(run, from, to) { part ->
+                val bpm = part.hr
+                val partSpeed = BeltSpeed.target(part.pace)
+                bpm != null && bpm in range && partSpeed != null && abs(partSpeed - speed) <= 3
+            }
+            speed.takeIf { matching >= .8 }
+        }
+    }
 }

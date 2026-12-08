@@ -119,7 +119,7 @@ class MainActivity:ComponentActivity(){
             when{
                 !ready->Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
                 privacy->PrivacyScreen{privacy=false}
-                active!=null->ActiveScreen(active!!,profile,onConnect=::connectSensor)
+                active!=null->ActiveScreen(active!!,profile,history=runs,onConnect=::connectSensor)
                 detailId!=null->{val r=runs.find{it.id==detailId};if(r==null)LaunchedEffect(detailId){detailId=null}else DetailScreen(r,profile,onBack={detailId=null},onNotice={notice=it})}
                 tab==0->Home(profile,runs,onStart={m,w,r->start(m,w,r)},onConnect=::connectSensor,onProfile={tab=3},onTempoStart={m,w,r,min,path,token->start(m,w,r,min,path,token)},onBeltStart={w,r,intent,min,token->start(RunMode.TREADMILL,w,r,min,false,token,intent)})
                 tab==1->History(runs){detailId=it.id}
@@ -204,8 +204,8 @@ fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minu
                     val selected = beltIntent == intent
                     val title = if (intent == BeltIntent.TEMPO) "Tempo für $goal km üben" else intent.label
                     val description = when (intent) {
-                        BeltIntent.FREE -> "Du bestimmst Tempo und Dauer. Passende Daten werden nach dem Lauf automatisch verglichen."
-                        BeltIntent.FOUNDATION -> "Eine kurze Aufgabe für deine Grundlagenausdauer."
+                        BeltIntent.FREE -> "Du bestimmst Tempo und Dauer. Der Coach gibt dir kurze, lockere Aufgaben."
+                        BeltIntent.FOUNDATION -> "Gezielte Aufgaben für deine Grundlagenausdauer."
                         BeltIntent.TEMPO -> if (intent.workout in planning.available) "Kontrolliert zügige Abschnitte mit Erholung." else planning.tempoAdvice
                     }
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
@@ -221,7 +221,7 @@ fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minu
                 }
                 Text("Mit ruhigen Läufen übst du, Belastung länger zu halten. Für dein Zeitziel kannst du zusätzlich kontrolliert zügige Abschnitte wählen.",
                     color = Muted, fontSize = 13.sp)
-                if (beltIntent == BeltIntent.FOUNDATION) preview.missions.firstOrNull()?.let { mission ->
+                if (beltIntent != BeltIntent.TEMPO) preview.missions.firstOrNull()?.let { mission ->
                     CardBlock {
                         Text(mission.title, color = Lime)
                         Text(mission.beltPurpose())
@@ -335,7 +335,7 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
         Text("Auf der Laufstartseite verbindet sich dein gespeicherter Sensor automatisch. Nach dem Lauf und außerhalb der App ohne Aufzeichnung wird die Verbindung freigegeben. Veraltete Pulswerte steuern das Coaching nicht.",fontSize=12.sp,color=Muted)
     }},confirmButton={TextButton(onClick=onDismiss){Text("Fertig")}},dismissButton={TextButton(onClick={Live.sensor.scan()}){Text("Erneut suchen")}})
 }
-@Composable fun ActiveScreen(run:Run,profile:Profile,onConnect:()->Unit){
+@Composable fun ActiveScreen(run:Run,profile:Profile,history:List<Run> = emptyList(),onConnect:()->Unit){
     if(run.ended!=null){CooldownScreen(run);return}
     val context=LocalContext.current;val paused by Live.paused.collectAsStateWithLifecycle();val saving by Live.saving.collectAsStateWithLifecycle()
     val autoPaused by Live.autoPaused.collectAsStateWithLifecycle()
@@ -370,13 +370,22 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
     Page{
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Eyebrow(if(autoPaused)"AUTO-PAUSE" else if(paused)"PAUSE" else "LIVE · ${run.mode.label}",Lime);Text(run.workoutLabel(),color=Muted,fontSize=12.sp)}
         if (treadmill) {
-            TreadmillMetrics(run, hr, orientation, speed)
-            TreadmillTaskCard(run, hr, paused || reviewing || saving, onSkip = { command(RunService.SKIP_MISSION) },
-                onStart = { offer ->
-                    context.startService(Intent(context, RunService::class.java).setAction(RunService.START_BELT_OFFER)
-                        .putExtra(RunService.BELT_OFFER_MISSION, offer.mission.name)
-                        .putExtra(RunService.BELT_OFFER_PACE, offer.pace))
-                })
+            var lastEasySpeed by remember(history, run.started, orientation, grade) { mutableStateOf<Int?>(null) }
+            if (session?.beltIntent == BeltIntent.FREE) {
+                LaunchedEffect(history, run.started, orientation, grade) {
+                    lastEasySpeed = withContext(Dispatchers.Default) { lastEasyBeltSpeed(history, run.started, orientation, grade) }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                TreadmillMetrics(run, hr, orientation, speed)
+                TreadmillTaskCard(run, hr, orientation, grade, lastEasySpeed, paused || reviewing || saving,
+                    onSkip = { command(RunService.SKIP_MISSION) },
+                    onStart = { offer ->
+                        context.startService(Intent(context, RunService::class.java).setAction(RunService.START_BELT_OFFER)
+                            .putExtra(RunService.BELT_OFFER_MISSION, offer.mission.name)
+                            .putExtra(RunService.BELT_OFFER_PACE, offer.pace))
+                    })
+            }
         } else {
             Column{Text(Metrics.km(run.meters),fontSize=84.sp,fontWeight=FontWeight.Medium,letterSpacing=(-4).sp);Text(if(treadmill)"Kilometer · aus km/h geschätzt" else "Kilometer",color=Muted)}
             Row(Modifier.fillMaxWidth()){Stat(pace,"min/km · letzte 60 s");Stat(Metrics.duration(run.activeSeconds),"aktive Zeit");Stat(hr?.toString()?:"—","Puls · bpm",Peach)}

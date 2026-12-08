@@ -37,11 +37,17 @@ class CoachExperienceTest {
                     .putExtra(RunService.BELT_INTENT, BeltIntent.FOUNDATION.name))
             }
             compose.waitUntil(10_000) { Live.run.value?.missionAttempts?.isNotEmpty() == true }
-            compose.onNodeWithTag("treadmill-metrics").performTouchInput { swipeLeft() }
+            val metrics = compose.onNodeWithTag("treadmill-metrics")
+            fun metricsHeight() = metrics.getUnclippedBoundsInRoot().let { it.bottom - it.top }
+            val overviewHeight = metricsHeight()
+            metrics.performTouchInput { swipeLeft() }
             compose.onNodeWithText("Puls").assertIsSelected()
             compose.onNodeWithText("Zone 4 · Tempo").assertExists()
-            compose.onNodeWithTag("treadmill-metrics").performTouchInput { swipeRight() }
+            assertTrue(metricsHeight() > overviewHeight)
+            compose.onNodeWithContentDescription("0,00 geschätzte Kilometer").assertIsDisplayed()
+            metrics.performTouchInput { swipeRight() }
             compose.onNodeWithText("Übersicht").assertIsSelected()
+            assertEquals(overviewHeight, metricsHeight())
             compose.onNodeWithText("Puls").performClick()
             repeat(3) {
                 compose.runOnUiThread { RunService.instance?.pulse(118) }
@@ -49,11 +55,14 @@ class CoachExperienceTest {
             }
             compose.onNodeWithText("118").assertIsDisplayed()
             assertEquals(0.0, Live.beltGrade.value!!, .001)
+            val coarseIncrease = compose.onNodeWithContentDescription("Tempo um 1,0 km/h erhöhen").performScrollTo()
+            repeat(10) { coarseIncrease.performClick() }
+            assertEquals(10.0, Live.beltSpeed.value, .001)
             compose.onNodeWithContentDescription("Tempo um 0,1 km/h erhöhen").performScrollTo().performClick()
             compose.onNodeWithText("0 % übernehmen").assertDoesNotExist()
             compose.onNodeWithContentDescription("Steigung um 0,5 Prozentpunkte erhöhen").performScrollTo().performClick()
             compose.waitUntil(10_000) { Live.run.value?.motion?.lastOrNull()?.grade == .5 }
-            assertEquals(.1, Live.beltSpeed.value, .001)
+            assertEquals(10.1, Live.beltSpeed.value, .001)
             compose.onNodeWithText("Frei weiterlaufen").performScrollTo().performClick()
             compose.waitUntil(10_000) { Live.run.value?.missionAttempts?.singleOrNull()?.state == MissionState.ABORTED }
             compose.onNodeWithText("Frei weiterlaufen").assertDoesNotExist()

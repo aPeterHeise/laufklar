@@ -26,8 +26,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,6 +70,12 @@ private fun BeltControl(label: String, unit: String, value: Double?, range: Clos
         else OutlinedIconButton(onClick = { onChange(step(.5)) }, enabled = editable && (value ?: 0.0) < range.endInclusive,
             modifier = Modifier.size(54.dp)) { Icon(Icons.Outlined.Add, "Steigung um 0,5 Prozentpunkte erhöhen") }
     }
+    if (speedStep != null) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            CoarseSpeedStep(-10, enabled && !editing && (value ?: 0.0) > range.start, speedStep)
+            CoarseSpeedStep(10, enabled && !editing && (value ?: 0.0) < range.endInclusive, speedStep)
+        }
+    }
     if (editing) {
         val entered = input.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it in range }
         AlertDialog(onDismissRequest = { editing = false }, title = { Text("$label am Laufband") },
@@ -81,6 +90,16 @@ private fun BeltControl(label: String, unit: String, value: Double?, range: Clos
                     Text("Übernehmen")
                 }
             }, dismissButton = { TextButton(onClick = { editing = false }) { Text("Abbrechen") } })
+    }
+}
+
+@Composable
+private fun CoarseSpeedStep(tenths: Int, enabled: Boolean, change: (Int) -> Unit) {
+    val increasing = tenths > 0
+    val label = if (increasing) "Tempo um 1,0 km/h erhöhen" else "Tempo um 1,0 km/h senken"
+    OutlinedButton(onClick = { change(tenths) }, enabled = enabled,
+        modifier = Modifier.semantics { contentDescription = label }) {
+        Text(if (increasing) "+1,0 km/h" else "−1,0 km/h")
     }
 }
 
@@ -144,25 +163,37 @@ fun TreadmillMetrics(run: Run, hr: Int?, orientation: PulseTarget, speed: Double
     key(run.id) {
         val pager = rememberPagerState(pageCount = { 2 })
         val scope = rememberCoroutineScope()
+        var overviewHeight by remember { mutableIntStateOf(0) }
+        var pulseHeight by remember { mutableIntStateOf(0) }
+        val height = if (overviewHeight > 0 && pulseHeight > 0) {
+            val progress = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+            val pixels = overviewHeight + (pulseHeight - overviewHeight) * progress
+            with(LocalDensity.current) { Modifier.height(pixels.toDp()) }
+        } else Modifier
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Übersicht", "Puls").forEachIndexed { index, label ->
                 FilterChip(pager.currentPage == index, onClick = { scope.launch { pager.animateScrollToPage(index) } },
                     label = { Text(label) })
             }
         }
-        HorizontalPager(pager, Modifier.fillMaxWidth().testTag("treadmill-metrics"), beyondViewportPageCount = 1, verticalAlignment = Alignment.Top) { page ->
+        HorizontalPager(pager, Modifier.fillMaxWidth().then(height).clipToBounds().testTag("treadmill-metrics"),
+            beyondViewportPageCount = 1, verticalAlignment = Alignment.Top) { page ->
             val semantics = if (pager.currentPage == page) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
-            Column(Modifier.fillMaxWidth().then(semantics), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
+                .onSizeChanged { if (page == 0) overviewHeight = it.height else pulseHeight = it.height }
+                .then(semantics), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (page == 0) {
-                    Text("${Metrics.km(run.meters)} km", fontSize = 56.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Geschätzte Strecke", color = Muted)
+                    Column {
+                        Text("${Metrics.km(run.meters)} km", fontSize = 48.sp, lineHeight = 52.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Geschätzte Strecke", color = Muted, fontSize = 13.sp)
+                    }
                     Row(Modifier.fillMaxWidth()) {
                         Stat("${beltNumber(speed)} km/h", "Bandtempo")
                         Stat(Metrics.duration(run.activeSeconds), "aktive Zeit")
                         Stat(hr?.toString() ?: "—", "Puls · bpm", Peach)
                     }
                 } else {
-                    PulseDial(hr, orientation, run.zoneBounds, beltTargetSource(run.sessionPlan, orientation))
+                    PulseDial(hr, orientation, run.zoneBounds, run.meters, beltTargetSource(run.sessionPlan, orientation))
                 }
             }
         }
@@ -170,13 +201,15 @@ fun TreadmillMetrics(run: Run, hr: Int?, orientation: PulseTarget, speed: Double
 }
 
 @Composable
-fun TreadmillTaskCard(run: Run, hr: Int?, paused: Boolean, onSkip: () -> Unit, onStart: (BeltOffer) -> Unit) {
+fun TreadmillTaskCard(run: Run, hr: Int?, orientation: PulseTarget, grade: Double?, lastEasySpeed: Int?,
+                      paused: Boolean, onSkip: () -> Unit, onStart: (BeltOffer) -> Unit) {
     val session = run.sessionPlan
     val attempt = run.missionAttempts.lastOrNull()
     val active = attempt?.takeIf { it.state == MissionState.ACTIVE }
     val warmup = session != null && !run.beltWarmupDismissed && run.activeSeconds < session.warmup
     val waiting = attempt?.let { it.state == MissionState.PLANNED || it.state == MissionState.OFFERED } == true
     val offer = run.beltOffer
+    val fast = active?.id?.phases(session?.extraRepetitions ?: 0)?.getOrNull(active.phase)?.fast == true
     var showOffer by androidx.compose.runtime.saveable.rememberSaveable(run.id) { mutableStateOf(false) }
     LaunchedEffect(offer == null) { if (offer == null) showOffer = false }
 
@@ -185,6 +218,7 @@ fun TreadmillTaskCard(run: Run, hr: Int?, paused: Boolean, onSkip: () -> Unit, o
             warmup -> {
                 TimeRemaining("Ankommen", session.warmup - run.activeSeconds, session.warmup)
                 Text("Beginne in deinem eigenen Rhythmus.")
+                if (waiting) Text("Danach · ${attempt.id.title}", color = Muted, fontSize = 13.sp)
             }
             active != null -> {
                 Text(active.id.beltPurpose(), color = Muted, fontSize = 13.sp)
@@ -232,16 +266,23 @@ fun TreadmillTaskCard(run: Run, hr: Int?, paused: Boolean, onSkip: () -> Unit, o
             }
         }
         val target = session?.pulseTarget
-        if (target != null) {
+        if (session?.beltIntent == BeltIntent.FREE) {
+            Text(if (lastEasySpeed != null) "Locker · zuletzt ${BeltSpeed.display(lastEasySpeed)} km/h"
+                else "Locker · Tempo, bei dem du ganze Sätze sprechen kannst", color = Lime, fontSize = 13.sp)
+            Text(if (lastEasySpeed != null) "Aus deinem letzten passenden Lauf bei ähnlicher Steigung."
+                else "Für diese Steigung fehlt ein früheres Tempo im lockeren Pulsbereich.", color = Muted, fontSize = 12.sp)
+        } else if (target != null && !fast) {
             Text("Locker · ${target.low}–${target.high} bpm · ${beltTargetSource(session, target)}", color = Lime, fontSize = 12.sp)
-            if (hr != null) Text(beltTargetPosition(hr, target), color = Muted, fontSize = 12.sp)
         }
-        val zones = session?.source?.label
         if (hr == null) Text("Kein frischer Puls", color = Muted, fontSize = 12.sp)
-        else Text("${pulseZoneLabel(hr, run.zoneBounds)}${zones?.let { " · $it" }.orEmpty()}", color = Muted, fontSize = 12.sp)
+        else {
+            val zone = Metrics.zone(hr, run.zoneBounds)
+            Text("${pulseZoneLabel(hr, run.zoneBounds)} · ${zonePurpose(zone)}", color = Muted, fontSize = 12.sp)
+            if (!fast) Text(beltEasyAction(hr, orientation, zone, grade), fontSize = 13.sp)
+        }
         if (!paused && (warmup || waiting || active != null || offer != null)) {
             if (offer != null) Button(onClick = { showOffer = true }) { Text("Noch eine Aufgabe") }
-            TextButton(onClick = onSkip) { Text(if (warmup && session.beltIntent == BeltIntent.FREE) "Ankommen ausblenden" else "Frei weiterlaufen") }
+            TextButton(onClick = onSkip) { Text("Frei weiterlaufen") }
         }
     }
     if (showOffer && offer != null && !paused) AlertDialog(
@@ -269,7 +310,7 @@ private fun RemainingBar(remaining: Double, total: Int) {
 }
 
 @Composable
-fun PulseDial(hr: Int?, target: PulseTarget, bounds: List<Int>, sourceLabel: String = target.source.label) {
+fun PulseDial(hr: Int?, target: PulseTarget, bounds: List<Int>, meters: Double, sourceLabel: String = target.source.label) {
     val minimum = minOf(bounds.first() - 10, target.low - 8)
     val maximum = maxOf(bounds.last() + 5, target.high + 8)
     fun angle(bpm: Int) = 180f + 180f * (bpm.coerceIn(minimum, maximum) - minimum) / (maximum - minimum)
@@ -299,6 +340,10 @@ fun PulseDial(hr: Int?, target: PulseTarget, bounds: List<Int>, sourceLabel: Str
                 Text(if (hr == null) "Kein frischer Puls" else "bpm · ${pulseZoneLabel(hr, bounds)}", fontSize = 12.sp, color = Muted)
             }
         }
+        Text("${Metrics.km(meters)} km", fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+                .background(Ink, RoundedCornerShape(8.dp)).padding(horizontal = 16.dp, vertical = 4.dp)
+                .semantics { contentDescription = "${Metrics.km(meters)} geschätzte Kilometer" })
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
             Text("${target.low}–${target.high} · locker", color = Lime, fontSize = 13.sp)
             Text("Zone 4 · Tempo", color = Peach, fontSize = 13.sp)
