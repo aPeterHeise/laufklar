@@ -4,7 +4,7 @@ Native Android-App für Outdoor-Läufe und Laufband, mit direktem Bluetooth-Live
 
 ## Installieren
 
-Die veröffentlichte APK mit SHA-256-Prüfsumme findest du im [GitHub-Release v0.1.13](https://github.com/aPeterHeise/laufklar/releases/tag/v0.1.13). Eingeladene Tester können das Update auch über [Firebase App Distribution](https://appdistribution.firebase.google.com/) installieren. Laufklar benötigt Android 14 oder neuer. Installiere Updates über die bestehende App, damit der lokale Verlauf erhalten bleibt.
+Die veröffentlichte APK mit SHA-256-Prüfsumme findest du im [GitHub-Release v0.1.14](https://github.com/aPeterHeise/laufklar/releases/tag/v0.1.14). Eingeladene Tester können das Update auch über [Firebase App Distribution](https://appdistribution.firebase.google.com/) installieren. Laufklar benötigt Android 14 oder neuer. Installiere Updates über die bestehende App, damit der lokale Verlauf erhalten bleibt.
 
 1. In **Google Health → Verbindungen → Fitbit Air → Herzfrequenz teilen → Starten** die Übertragung aktivieren.
 2. In Laufklar **Pulssensor verbinden**, Bluetooth-Freigaben erteilen, das Air auswählen und gegebenenfalls die Android-Pairingabfrage bestätigen. Warten, bis Live-Puls erscheint.
@@ -38,11 +38,13 @@ Die 500-Meter-Ansagen bleiben einstellbar. Der Coach erklärt den Puls anhand de
 
 ## Laufband
 
-- **Frei laufen** ist die Vorauswahl. Du bestimmst Tempo und Dauer und hörst Strecke und frischen Puls.
+- **Frei laufen** ist die Vorauswahl. Nach dem Ankommen schlägt der Coach eine kurze Aufgabe für den Rhythmus oder ein ruhigeres Tempo vor. Eine zweite Aufgabe kannst du selbst starten. Du bestimmst Tempo und Dauer.
 - **Grundlage üben** startet nach dem Ankommen eine Aufgabe. Die Live-Ansicht zeigt Zweck, Restzeit und Ende. Mit „Frei weiterlaufen“ kannst du die Aufgabe beenden. Nach einer abgeschlossenen Grundaufgabe kannst du eine passende zweite Aufgabe starten.
 - **Tempo üben** bietet kontrolliert zügige Abschnitte mit Erholung. Die App richtet den Vorschlag am Profilziel aus und nennt den Grund, wenn Tempo heute nicht angeboten wird.
 
-Ankommen dauert höchstens fünf aktive Minuten. Wische im Metrikbereich zwischen **Übersicht** und **Puls**. Die Regler und die Aufgabenkarte bleiben dabei stehen. Ein Tap ändert das Bandtempo um 0,1 km/h. Gedrückthalten wiederholt den Schritt. Tippen auf den Wert öffnet die Direkteingabe. Tempovorgaben werden in km/h angesagt. Die gewöhnlichen Distanzansagen nennen die Strecke und, wenn verfügbar, den Puls.
+Ankommen dauert höchstens fünf aktive Minuten. Wische zwischen der kompakten **Übersicht** und dem größeren **Puls**-Tacho mit Kilometerstand. Das Bandtempo stellst du in Schritten von 0,1 oder 1,0 km/h ein. Gedrückthalten wiederholt den 0,1-Schritt. Tippen auf den Wert öffnet die Direkteingabe. Tempovorgaben werden in km/h angesagt. Die gewöhnlichen Distanzansagen nennen die Strecke und, wenn verfügbar, den Puls.
+
+Bei **Frei laufen** zeigt „Locker“ das Tempo deines letzten passenden Laufbandlaufs bei ähnlicher Steigung, sofern du dort gleichmäßig im aktuellen Pulsrichtwert gelaufen bist. Die Aufgabenkarte erklärt die aktuelle Pulszone und zeigt, ob du das Tempo halten oder für einen lockeren Lauf etwas reduzieren kannst.
 
 Nach dem Speichern vergleicht Laufklar jeden Laufbandlauf automatisch mit dem Verlauf, auch einen Lauf im Modus **Frei laufen**. Der Rückblick zeigt Strecke und aktive Zeit des letzten Laufbandlaufs. Falls geeignete Messdaten vorliegen, zeigt er zusätzlich den Puls bei vergleichbarer Bandbelastung.
 

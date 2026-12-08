@@ -146,8 +146,10 @@ internal class WorkoutPlanning(
             (mode.ordinal.toLong() shl 4) xor actualWorkout.ordinal.toLong()
         val past = history.sortedByDescending { it.started }
         val previous = past.mapNotNull { it.sessionPlan?.missions?.firstOrNull() }.take(2).toSet()
+        val intent = beltIntent?.let { if (intense) BeltIntent.TEMPO else if (it == BeltIntent.TEMPO) BeltIntent.FREE else it }
         val options = when {
             intense -> tempoOptions
+            intent == BeltIntent.FREE -> listOf(MissionId.M02, MissionId.M04)
             readiness != Readiness.READY || day.restRecommended -> listOf(MissionId.M02, MissionId.M04)
             else -> buildList {
                 addAll(listOf(MissionId.M01, MissionId.M02, MissionId.M04))
@@ -171,13 +173,7 @@ internal class WorkoutPlanning(
             run.sessionPlan?.tempoPace?.takeIf { run.mode == mode && run.missionAttempts.any { it.id == primary && it.state == MissionState.SUCCEEDED } }
         }
         val tempoPace = if (extra > 0) priorPace ?: day.targetPace else day.targetPace
-        val intent = beltIntent?.let { if (intense) BeltIntent.TEMPO else if (it == BeltIntent.TEMPO) BeltIntent.FREE else it }
-        val missions = when {
-            intense -> listOf(primary)
-            intent == BeltIntent.FREE -> emptyList()
-            intent != null -> listOf(primary)
-            else -> listOf(primary, MissionId.M06)
-        }
+        val missions = if (intent != null || intense) listOf(primary) else listOf(primary, MissionId.M06)
         return SessionPlan(intense, if (intent != null || intense) warmup else 480, pace?.plus(20),
             target, LearningEvaluator.source(profile), pace, tempoPace.takeIf { intense }, budget.takeIf { intense },
             missions, seed,

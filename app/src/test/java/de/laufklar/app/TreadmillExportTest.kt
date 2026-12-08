@@ -35,7 +35,7 @@ class TreadmillExportTest {
         val plan = WorkoutPlanning(Profile(), listOf(previousRun), RunMode.TREADMILL, Readiness.READY,
             currentRun.started, BeltIntent.FREE)
         val session = requireNotNull(plan.confirmStart(Workout.EASY, null, false, null))
-        assertTrue(session.missions.isEmpty())
+        assertTrue(session.missions.single() in listOf(MissionId.M02, MissionId.M04))
         assertNull(plan.confirmStart(Workout.LONG, null, false, null))
         assertNull(plan.confirmStart(Workout.BASELINE, null, false, null))
         val freeRun = currentRun.copy(sessionPlan = session, missionAttempts = emptyList(), summary = null)
