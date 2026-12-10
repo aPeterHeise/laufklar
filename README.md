@@ -8,7 +8,7 @@ Die veröffentlichte APK mit SHA-256-Prüfsumme findest du im [GitHub-Release v0
 
 1. In **Google Health → Verbindungen → Fitbit Air → Herzfrequenz teilen → Starten** die Übertragung aktivieren.
 2. In Laufklar **Pulssensor verbinden**, Bluetooth-Freigaben erteilen, das Air auswählen und gegebenenfalls die Android-Pairingabfrage bestätigen. Warten, bis Live-Puls erscheint.
-3. Unter **Profil → Audio-Coach → Ansage testen** die Stimme prüfen. Die App erzeugt Ansagen live mit einer installierten deutschen Offline-Stimme aus Androids Sprachausgabe.
+3. Unter **Profil → Audio-Coach → Ansage testen** die Stimme prüfen. Laufklar erzeugt Ansagen live mit einer installierten deutschen Offline-Stimme. Unter **Offline-Stimme** kannst du eine Stimme und das Sprechtempo wählen, probehören und im Profil speichern. Die automatische Auswahl bevorzugt die höchste verfügbare Sprachqualität.
 4. **Profil → Health Connect verbinden** öffnen und die Schreibrechte erteilen. GPS-Routen sind separat optional. Danach können andere freigegebene Apps die Aufzeichnung aus Health Connect lesen.
 5. Draußen präzisen Standort erlauben. Am Laufband das Bandtempo in der Live-Ansicht eintragen. Die Steigung beginnt bei 0 %. Passe beide Werte bei Änderungen am Gerät an. Beim Beenden die tatsächliche Enddistanz vom Laufband eintragen oder die Schätzung übernehmen.
 

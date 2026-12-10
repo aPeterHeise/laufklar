@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laufklar · Laufbandentwurf</title>
+<style>
+:root {color-scheme:dark;--ink:#101512;--panel:#1d2620;--lime:#d8fa77;--muted:#a7b2a7;--cream:#f3f4e8;--peach:#ffb18b;font:16px/1.45 Roboto,"Helvetica Neue",sans-serif}
+* {box-sizing:border-box}
+body {margin:0;background:#141a16;color:var(--cream)}
+main {max-width:1330px;margin:auto;padding:clamp(16px,4vw,60px)}
+header {border-bottom:1px solid #49534b;margin-bottom:28px;padding-bottom:22px}
+header p,.label {font-size:.77rem;letter-spacing:.1em;text-transform:uppercase;font-weight:650;color:var(--lime)}
+h1,h2,h3,p {margin:0} h1 {font-size:clamp(2rem,4vw,3.8rem);letter-spacing:-.05em;line-height:1.05;margin-top:8px}
+.board {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px;align-items:start}
+figure {margin:0;min-width:0} figcaption {color:var(--muted);font-size:.85rem;margin-bottom:10px}
+.screen {border-radius:24px;padding:20px;background:var(--ink);border:1px solid #465148}
+h2 {font-size:1.75rem;line-height:1.15;letter-spacing:-.04em;margin:.4rem 0 1.15rem}
+h3 {font-size:1.15rem;line-height:1.25} .sub,small {color:var(--muted)}
+.card {padding:16px;border-radius:16px;background:var(--panel);margin-top:12px}
+.card p,.card small {display:block;margin-top:6px}
+.selected {outline:1px solid var(--lime)}
+.number {font-size:2.65rem;line-height:1.15;letter-spacing:-.045em;font-weight:650;font-variant-numeric:tabular-nums}
+.unit {font-size:.94rem;color:var(--muted);font-weight:500;letter-spacing:normal}
+.tabs {display:flex;gap:6px;margin:12px 0}
+button {border:1px solid #546056;color:var(--cream);background:var(--panel);font:inherit;border-radius:10px;cursor:pointer;min-height:48px}
+button:focus-visible,summary:focus-visible,input:focus-visible {outline:3px solid var(--peach);outline-offset:2px}
+.tabs button {flex:1}
+button[aria-pressed=true] {background:var(--lime);color:var(--ink);border-color:var(--lime)}
+.state {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.time {color:var(--lime);font-weight:650;font-variant-numeric:tabular-nums}
+progress {accent-color:var(--lime);height:10px;width:100%;margin-top:9px}
+.action {margin-top:12px;padding:0 12px}
+.control {display:grid;grid-template-columns:minmax(64px,1fr) minmax(0,1.35fr) minmax(64px,1fr);gap:8px;margin:8px 0;align-items:center}
+.step {height:76px;font-size:2rem;font-weight:550;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+input {width:100%;background:transparent;color:var(--cream);border:0;border-bottom:1px solid #687469;font-weight:600;line-height:1.4;font-family:inherit;font-size:1.55rem;text-align:center;min-height:48px}
+.grade .step {height:50px;font-size:1.4rem}
+details {margin-top:12px} summary {color:var(--lime);cursor:pointer;padding:8px 0}
+table {border-collapse:collapse;width:100%;margin-top:10px;font-variant-numeric:tabular-nums}
+td,th {padding:8px 0;border-bottom:1px solid #435046;text-align:right;font-size:.88rem}
+th:first-child,td:first-child {text-align:left} th {color:var(--muted);font-weight:500}
+#metric {touch-action:pan-y;padding:10px 0;min-height:112px}
+[hidden] {display:none!important}
+</style>
+<main>
+<header><p>Laufklar · Android</p><h1>Laufen auf dem Band</h1></header>
+<div class="board">
+<figure><figcaption>Vor dem Start · Beispielauswahl</figcaption><section class="screen">
+<div class="label">Laufband</div><h2>Wie willst du laufen?</h2>
+<div class="card"><h3>Frei laufen</h3><p class="sub">Du bestimmst Tempo und Dauer. Du hörst Strecke und Puls.</p></div>
+<div class="card selected"><h3>Grundlage üben</h3><p>Heute drei Minuten etwas ruhiger laufen und beobachten, wie dein Puls reagiert.</p><small>5 Min. ankommen · 3 Min. Aufgabe · danach frei</small></div>
+<div class="card"><h3>Tempo für 10 km üben</h3><p class="sub">Kontrolliert zügige Abschnitte mit Erholung. Vor dem Start wählst du die Dauer.</p></div>
+</section></figure>
+<figure><figcaption>Im Lauf · interaktives Beispiel</figcaption><section class="screen">
+<div class="label">Laufband · Grundlage üben</div>
+<div class="tabs" role="group" aria-label="Ansicht"><button id="overview" aria-pressed="true">Übersicht</button><button id="pulse" aria-pressed="false">Puls</button></div>
+<div id="metric">
+<div id="overviewMetric"><div class="number">1,04 <span class="unit">km</span></div><small>Geschätzte Strecke · 10:48 aktiv · 121 bpm</small></div>
+<div id="pulseMetric" hidden><div class="number">121 <span class="unit">bpm</span></div><small>Locker bei 108–124 bpm · vorläufig aus einem früheren Laufbandlauf</small></div>
+</div>
+<div class="card" id="mission">
+<div class="state"><span class="label">Aufgabe</span><span class="time">Noch 1:42</span></div>
+<h3>Einen Gang zurück</h3><progress value="102" max="180" aria-label="Verbleibende Aufgabenzeit"></progress>
+<p>Stell das Band auf etwa 5,8 km/h. Wir schauen, wie dein Puls beim ruhigeren Laufen reagiert.</p>
+<button class="action" id="skip">Frei weiterlaufen</button>
+</div>
+<div class="card" id="free" hidden><div class="label">Freies Laufen</div><h3>Dein Tempo, deine Dauer</h3><p>Aufgabe beendet. Du hörst weiter Strecke und Puls.</p></div>
+<div class="card"><label for="speed">Bandtempo · km/h</label>
+<div class="control"><button class="step" data-field="speed" data-by="-1" aria-label="Tempo um 0,1 km/h senken">−</button><input id="speed" value="5,5" inputmode="decimal" aria-label="Bandtempo direkt eingeben"><button class="step" data-field="speed" data-by="1" aria-label="Tempo um 0,1 km/h erhöhen">+</button></div>
+<label for="grade">Steigung · %</label>
+<div class="control grade"><button class="step" data-field="grade" data-by="-5" aria-label="Steigung um 0,5 Prozentpunkte senken">−</button><input id="grade" value="0" inputmode="decimal" aria-label="Steigung direkt eingeben"><button class="step" data-field="grade" data-by="5" aria-label="Steigung um 0,5 Prozentpunkte erhöhen">+</button></div>
+</div></section></figure>
+<figure><figcaption>Nach dem Lauf · beide Laufexporte</figcaption><section class="screen">
+<div class="label">2. Dezember · Rückblick</div><h2>Dein Lauf</h2>
+<div class="number">5,54 <span class="unit">km geschätzt</span></div>
+<div class="card"><h3>Gegenüber dem letzten Laufbandlauf</h3>
+<table><thead><tr><th></th><th>29. Nov.</th><th>Heute</th></tr></thead><tbody><tr><td>Strecke</td><td>5,00 km</td><td>5,54 km</td></tr><tr><td>Aktive Zeit</td><td>37:26</td><td>44:15</td></tr></tbody></table>
+<small>Heute 0,54 km weiter und rund 7 Minuten länger unterwegs.</small>
+</div>
+<div class="card"><div class="label">Pulseffizienz</div><h3>7,5 km/h in beiden Läufen</h3><p>Von 16:00 bis 17:30 lag dein Puls heute bei <strong>132 bpm</strong>, am 29. November bei <strong>128 bpm</strong>.</p><small>Heute 0 % Steigung. Am 29. November fehlt die Angabe. Deshalb bleibt der Index offen.</small></div>
+<div class="card"><h3>Einen Gang zurück · beendet</h3><p>3 Minuten absolviert. Dein Puls lag am Ende 9 Schläge niedriger. Das Tempokriterium war zur Hälfte erfüllt.</p></div>
+<details><summary>Beispiel mit passendem Vorlauf</summary><div class="card"><div class="label">Beispieldaten · Index 103</div><h3>Heute 4 bpm niedriger</h3><p>Bei jeweils 6,0 km/h und 0 % Steigung lag dein Puls bei 116 statt 120 bpm. Basis sind 3 vergleichbare Minuten pro Lauf.</p><small>Referenzlauf = 100. Ein einzelner Vergleich beschreibt die heutige Einheit.</small></div></details>
+</section></figure>
+</div></main>
+<script>
+const el = id => document.getElementById(id);
+function selectPulse(selected) {
+  el('overviewMetric').hidden = selected;
+  el('pulseMetric').hidden = !selected;
+  el('overview').setAttribute('aria-pressed', String(!selected));
+  el('pulse').setAttribute('aria-pressed', String(selected));
+}
+el('overview').onclick = () => selectPulse(false);
+el('pulse').onclick = () => selectPulse(true);
+let touch;
+el('metric').addEventListener('pointerdown', e => { touch = [e.clientX,e.clientY]; el('metric').setPointerCapture(e.pointerId); });
+el('metric').addEventListener('pointercancel', () => { touch = null; });
+el('metric').addEventListener('pointerup', e => {
+  if (!touch) return;
+  const dx = e.clientX-touch[0], dy = e.clientY-touch[1];
+  if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) selectPulse(dx < 0);
+  touch = null;
+});
+el('skip').onclick = () => { el('mission').hidden = true; el('free').hidden = false; };
+const values = {speed:55, grade:0};
+function setValue(key, tenths) {
+  const minimum = key === 'speed' ? 0 : -100;
+  values[key] = Math.min(250, Math.max(minimum, Math.round(tenths)));
+  el(key).value = (values[key]/10).toLocaleString('de-DE',{minimumFractionDigits:key === 'speed' ? 1 : 0});
+}
+for (const key of Object.keys(values)) {
+  el(key).onchange = () => {
+    const raw = el(key).value.trim();
+    const value = Number(raw.replace(',','.'));
+    setValue(key, raw && Number.isFinite(value) ? 10*value : values[key]);
+  };
+  el(key).onkeydown = e => { if (e.key === 'Enter') el(key).blur(); };
+}
+for (const button of document.querySelectorAll('.step')) {
+  const key = button.dataset.field, by = Number(button.dataset.by);
+  let delay, repeat, held;
+  const step = () => setValue(key, values[key]+by);
+  function stop() { clearTimeout(delay); clearInterval(repeat); }
+  button.onpointerdown = e => {
+    if (e.button !== 0) return;
+    stop(); held = false; button.setPointerCapture(e.pointerId);
+    if (key === 'speed') delay = setTimeout(() => { held = true; step(); repeat = setInterval(step,160); },450);
+  };
+  button.onpointerup = button.onpointercancel = button.onlostpointercapture = stop;
+  button.onclick = e => { if (!held || e.detail === 0) step(); held = false; };
+}
+</script>
+</html>

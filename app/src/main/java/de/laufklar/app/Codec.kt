@@ -7,6 +7,8 @@ object Codec {
     fun profile(p: Profile) = JSONObject().apply {
         put("age", p.age); put("weight", p.weight); put("sex", p.sex); put("max", p.measuredMax); put("rest", p.restingHr)
         put("reserve", p.reserveZones); put("bounds", p.customBounds?.let { JSONArray(it) }); put("audio", p.audio); put("cue", p.cueMeters)
+        put("offlineVoice", p.offlineVoice.name)
+        put("speechRate", p.offlineVoice.ratePercent)
         put("health", p.healthExport); put("route", p.shareRoute); put("maps", p.onlineMaps); put("ready", p.intensityReady)
         put("autoHealth", p.healthExport); put("autoPause", p.autoPause)
         put("distanceExperienceKm",p.distanceExperienceKm)
@@ -20,6 +22,10 @@ object Codec {
         // The old health flag was opt-in. Automatic export now defaults on, including existing profiles.
         audio=j.optBoolean("audio",true), cueMeters=j.optInt("cue",500).coerceIn(100,2000), healthExport=j.optBoolean("autoHealth",true), autoPause=j.optBoolean("autoPause",true),
         shareRoute=j.optBoolean("route"), onlineMaps=j.optBoolean("maps",true), intensityReady=j.optBoolean("ready"),distanceExperienceKm=if(j.has("distanceExperienceKm"))j.getDouble("distanceExperienceKm")else null,
+        offlineVoice=OfflineVoiceSettings(
+            j.optString("offlineVoice").takeIf { it.isNotBlank() && !j.isNull("offlineVoice") },
+            j.optInt("speechRate", 100).coerceIn(OfflineVoiceSettings.rateRange)
+        ),
         calibratedThreshold=j.optBoolean("calibratedThreshold"), easyPaceOverride=j.integer("easyPaceOverride"),
         goalKm=j.optDouble("goalKm",10.0), goalPace=j.optInt("goalPace",300), runsPerWeek=j.optInt("frequency",3), usualPace=if(j.has("pace")&&j.isNull("pace"))null else j.optInt("pace",345), sensorAddress=j.optString("address").takeIf{it.isNotBlank()}, sensorName=j.optString("sensor").takeIf{it.isNotBlank()}
     )

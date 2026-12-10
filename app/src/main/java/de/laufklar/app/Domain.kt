@@ -6,6 +6,11 @@ import kotlin.math.*
 
 enum class RunMode(val label: String) { OUTDOOR("Draußen"), TREADMILL("Laufband") }
 enum class Workout(val label: String) { EASY("Meine Runde"), BASELINE("Vergleichslauf"), LONG("Länger laufen"), INTERVALS("Tempo aufbauen") }
+data class OfflineVoiceSettings(val name: String? = null, val ratePercent: Int = 100) {
+    companion object {
+        val rateRange = 85..115
+    }
+}
 data class Profile(
     val age: Int = 38, val weight: Double = 83.0, val sex: String = "Männlich",
     val measuredMax: Int? = null, val restingHr: Int? = null, val reserveZones: Boolean = false,
@@ -15,7 +20,8 @@ data class Profile(
     val goalKm: Double = 10.0, val goalPace: Int = 300, val runsPerWeek: Int = 3,
     val sensorAddress: String? = null, val sensorName: String? = null, val autoPause: Boolean = true,
     val distanceExperienceKm: Double? = null,
-    val calibratedThreshold: Boolean = false, val easyPaceOverride: Int? = null
+    val calibratedThreshold: Boolean = false, val easyPaceOverride: Int? = null,
+    val offlineVoice: OfflineVoiceSettings = OfflineVoiceSettings()
 ) {
     val maxHr: Int get() = measuredMax ?: (208 - .7 * age).roundToInt()
     val bounds: List<Int> get() = customBounds ?: (5..10).map { p ->
@@ -36,6 +42,7 @@ data class Profile(
         customBounds == null && reserveZones && restingHr == null -> "Für die Herzfrequenzreserve fehlt dein Ruhepuls."
         customBounds == null && reserveZones && restingHr != null && restingHr >= maxHr -> "Der Ruhepuls muss unter dem Maximalpuls liegen."
         customBounds != null && (customBounds.size != 6 || customBounds.any { it !in 40..230 } || customBounds.zipWithNext().any { it.first >= it.second }) -> "Sechs aufsteigende Zonengrenzen zwischen 40 und 230 eingeben."
+        offlineVoice.ratePercent !in OfflineVoiceSettings.rateRange -> "Sprechtempo: 85 bis 115 Prozent."
         easyPaceOverride != null && easyPaceOverride !in 180..1200 -> "Einstiegspace: 3:00 bis 20:00."
         usualPace != null && usualPace !in 180..1200 -> "Bisherige Pace: 3:00 bis 20:00 min/km."
         !goalKm.isFinite() || goalKm !in 1.0..42.2 -> "Zieldistanz: 1 bis 42,2 km."

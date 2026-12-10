@@ -14,9 +14,12 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.*
 import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
+import java.util.Locale
 import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.max
 
 object Live {
@@ -41,11 +44,25 @@ object Live {
     }
 }
 class AudioCoach private constructor(
-    context: android.content.Context, private val pending: LiveAudioScheduler
+    context: android.content.Context, private val pending: LiveAudioScheduler,
+    private var voiceSettings: OfflineVoiceSettings, private val live: Boolean
 ) {
-    constructor(context: android.content.Context) : this(context, LiveAudioScheduler(SystemClock::elapsedRealtime))
-    internal constructor(context: android.content.Context, state: () -> LiveSpeechState?) :
-        this(context, LiveAudioScheduler(SystemClock::elapsedRealtime, state))
+    constructor(context: android.content.Context, settings: OfflineVoiceSettings = OfflineVoiceSettings()) :
+        this(context, LiveAudioScheduler(SystemClock::elapsedRealtime), settings, false)
+
+    internal constructor(context: android.content.Context, settings: OfflineVoiceSettings, state: () -> LiveSpeechState?) :
+        this(context, LiveAudioScheduler(SystemClock::elapsedRealtime, state), settings, true)
+
+    private val voices = MutableStateFlow<List<Voice>>(emptyList())
+    val offlineVoices = voices.asStateFlow()
+    private val status = MutableStateFlow("Offline-Stimme wird vorbereitet")
+    val voiceStatus = status.asStateFlow()
+    private var initialized = false
+
+    private fun reportStatus(message: String) {
+        status.value = message
+        if (live) Live.audioStatus.value = message
+    }
     private val manager=context.getSystemService(AudioManager::class.java)
     private val attributes=AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
     private val focus=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attributes).setOnAudioFocusChangeListener{}.build()
@@ -62,13 +79,27 @@ class AudioCoach private constructor(
     init{
         tts=TextToSpeech(context){status->
             handler.post{
-            if(closed)return@post
-            val engine=tts
-            if(status==TextToSpeech.SUCCESS&&engine!=null){
-                val voice=engine.voices?.firstOrNull{it.locale.language=="de"&&!it.isNetworkConnectionRequired&&!it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)}
-                if(voice!=null&&!closed){engine.voice=voice;engine.setAudioAttributes(attributes);engine.setSpeechRate(1.08f);ready=true;Live.audioStatus.value="Deutsche Offline-Stimme bereit";playNext()}
-                else { initializationFailed = true; pending.clear(); Live.audioStatus.value="Deutsche Offline-Stimme fehlt. In Android › Sprachausgabe installieren." }
-            }else { initializationFailed = true; pending.clear(); Live.audioStatus.value="Sprachausgabe nicht verfügbar" }
+                if (closed) return@post
+                val engine = tts
+                if (status != TextToSpeech.SUCCESS || engine == null) {
+                    initializationFailed = true
+                    pending.clear()
+                    reportStatus("Sprachausgabe nicht verfügbar")
+                    return@post
+                }
+                initialized = true
+                engine.setAudioAttributes(attributes)
+                val preferred = engine.defaultVoice?.name
+                voices.value = engine.voices.orEmpty().filter {
+                    it.locale.language == Locale.GERMAN.language && !it.isNetworkConnectionRequired &&
+                        TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
+                }.sortedWith(compareByDescending<Voice> { it.quality }
+                    .thenByDescending { it.name == preferred }
+                    .thenByDescending { it.locale.country == Locale.GERMANY.country }
+                    .thenBy { it.latency }
+                    .thenBy { it.name })
+                applyVoice(engine)
+                playNext()
             }
         }
         tts?.setOnUtteranceProgressListener(object:UtteranceProgressListener(){
@@ -79,6 +110,36 @@ class AudioCoach private constructor(
             override fun onStop(id:String?,interrupted:Boolean){completed(id)}
         })
     }
+    private fun applyVoice(engine: TextToSpeech) {
+        val installed = voices.value
+        val selected = installed.firstOrNull { it.name == voiceSettings.name }
+        val candidates = listOfNotNull(selected) + installed.filterNot { it == selected }
+        val active = candidates.firstOrNull { engine.setVoice(it) == TextToSpeech.SUCCESS }
+        ready = active != null
+        initializationFailed = !ready
+        if (active == null) {
+            pending.clear()
+            reportStatus("In Androids Sprachausgabe eine deutsche Offline-Stimme installieren.")
+            return
+        }
+        engine.setSpeechRate(voiceSettings.ratePercent / 100f)
+        reportStatus(if (voiceSettings.name != null && active.name != voiceSettings.name)
+            "Gewählte Stimme ist gerade nicht verfügbar. Automatische Offline-Stimme bereit."
+            else "Deutsche Offline-Stimme bereit")
+    }
+
+    fun configure(settings: OfflineVoiceSettings) {
+        if (voiceSettings == settings) return
+        voiceSettings = settings
+        if (initialized && !closed) tts?.let(::applyVoice)
+    }
+
+    fun preview(settings: OfflineVoiceSettings, text: String) {
+        stop()
+        configure(settings)
+        speak(text)
+    }
+
     fun speak(text: String) = enqueue(SpeechCue(text))
 
     internal fun coach(event: CoachEvent) {
@@ -191,7 +252,7 @@ class RunService:Service(),LocationListener {
     private var finishing=false
     private var stopCooldown=false
     override fun onBind(intent:Intent?)=null
-    override fun onCreate(){super.onCreate();instance=this;locations=getSystemService(LocationManager::class.java);audio=AudioCoach(this, ::speechState)
+    override fun onCreate(){super.onCreate();instance=this;locations=getSystemService(LocationManager::class.java);audio=AudioCoach(this, repo().profile.value.offlineVoice, ::speechState)
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL,"Aktive Laufaufzeichnung",NotificationManager.IMPORTANCE_DEFAULT).apply{
             description="Statussymbol während eines aktiven oder pausierten Laufs"
             setSound(null,null);enableVibration(false);setShowBadge(false)
@@ -245,7 +306,10 @@ class RunService:Service(),LocationListener {
         try{startForeground(71,notification(),type)}catch(e:Exception){Live.message.value="Aufzeichnung konnte nicht starten. Standort-/Bluetooth-Berechtigung prüfen.";stopSelf();return}
         profile=repo().profile.value
         if (profileWatcher == null) profileWatcher = scope.launch {
-            repo().profile.collect { if (!it.audio) audio.stop() }
+            repo().profile.collect {
+                audio.configure(it.offlineVoice)
+                if (!it.audio) audio.stop()
+            }
         }
         val workout=Workout.valueOf(intent.getStringExtra("workout")?:Workout.EASY.name)
         val readiness=runCatching { Readiness.valueOf(intent.getStringExtra("readiness")?:"READY") }.getOrDefault(Readiness.READY)

@@ -3,7 +3,10 @@ package de.laufklar.app
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,8 +99,7 @@ import kotlin.math.*
     var goalKm by remember(profile){mutableStateOf(profile.goalKm.toString())};var goalMinutes by remember(profile){mutableStateOf((profile.goalKm*profile.goalPace/60).toString())};var frequency by remember(profile){mutableIntStateOf(profile.runsPerWeek)};var pace by remember(profile){mutableStateOf(profile.usualPace?.let{Metrics.pace(it.toDouble())}?:"")};var paceKnown by remember(profile){mutableStateOf(profile.usualPace!=null)};var error by remember{mutableStateOf<String?>(null)}
     var goalPicker by remember{mutableStateOf<Profile?>(null)}
     var resetGoalReference by remember{mutableStateOf(false)}
-    val speech=remember{AudioCoach(context)};DisposableEffect(Unit){onDispose{speech.close()}}
-    val audioStatus by Live.audioStatus.collectAsState()
+    var offlineVoice by remember(profile.offlineVoice) { mutableStateOf(profile.offlineVoice) }
     fun draft():Profile?{
         val goal=goalKm.replace(',','.').toDoubleOrNull();val minutes=goalMinutes.replace(',','.').toDoubleOrNull()
         val experience=experienceKm.replace(',','.').toDoubleOrNull()
@@ -107,7 +110,7 @@ import kotlin.math.*
         if(goal==null||!goal.isFinite()||goal<=0||minutes==null||!minutes.isFinite()||minutes<=0||a==null||w==null||(maximum.isNotBlank()&&max==null)||(resting.isNotBlank()&&rest==null)||(bounds!=null&&bounds.any{it==null})){error="Bitte gültige Zahlen eingeben. Zonengrenzen mit Komma trennen.";return null}
         val easyPace=openingPace.takeIf { it.isNotBlank() }?.let(Metrics::parsePace)
         if(openingPace.isNotBlank() && easyPace==null){ error="Ruhige Trainingspace bitte als Minuten:Sekunden eingeben.";return null }
-        val draft=profile.copy(calibratedThreshold=calibrated&&bounds!=null,easyPaceOverride=easyPace,age=a,weight=w,sex=sex,measuredMax=max,restingHr=rest,reserveZones=reserve,customBounds=bounds?.filterNotNull(),audio=audio,cueMeters=cue,onlineMaps=maps,healthExport=health,shareRoute=route,intensityReady=ready,goalKm=goal,goalPace=(minutes*60/goal).roundToInt(),runsPerWeek=frequency,usualPace=p,autoPause=autoPause,distanceExperienceKm=experience)
+        val draft=profile.copy(calibratedThreshold=calibrated&&bounds!=null,easyPaceOverride=easyPace,age=a,weight=w,sex=sex,measuredMax=max,restingHr=rest,reserveZones=reserve,customBounds=bounds?.filterNotNull(),audio=audio,cueMeters=cue,onlineMaps=maps,healthExport=health,shareRoute=route,intensityReady=ready,goalKm=goal,goalPace=(minutes*60/goal).roundToInt(),runsPerWeek=frequency,usualPace=p,autoPause=autoPause,distanceExperienceKm=experience,offlineVoice=offlineVoice)
         error=draft.validate();return draft.takeIf{error==null}
     }
     Page{
@@ -156,10 +159,7 @@ import kotlin.math.*
             Toggle("Ansagen während des Laufs","Pace, Gesamtstrecke, Puls und nächster Trainingsschritt",audio,{audio=it})
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf(250,500,1000).forEach{m->FilterChip(selected=cue==m,onClick={cue=m},label={Text("$m m")})}}
             Text("Distanzinfos und Coaching sind getrennt. Der Coach erklärt eine nötige Entlastung höchstens zweimal ausführlicher und bestätigt sinkenden Puls. Geschätzte Zonen werden nicht als gemessene persönliche Grenze behandelt. Ohne frischen Puls keine Temposteigerung.",color=Muted,fontSize=12.sp,lineHeight=19.sp)
-            OutlinedButton(onClick={speech.speak("Laufklar ist bereit. Ein Kilometer. Pace sechs Minuten pro Kilometer. Locker bleiben und in ganzen Sätzen sprechen.")},modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.VolumeUp,null);Spacer(Modifier.width(8.dp));Text("Ansage testen")}
-            Text(audioStatus,color=Muted,fontSize=12.sp)
-            TextButton(onClick={context.startActivity(Intent("com.android.settings.TTS_SETTINGS"))}){Text("Android-Sprachausgabe öffnen")}
-            Text("Benötigt eine installierte deutsche Offline-Stimme. Musik wird für Ansagen kurz abgesenkt, wenn der Player Audiofokus unterstützt.",color=Muted,fontSize=11.sp)
+            OfflineVoiceControls(offlineVoice) { offlineVoice = it }
         }
         CardBlock{
             Eyebrow("Dein dauerhaftes Trainingsziel")
@@ -243,4 +243,80 @@ import kotlin.math.*
         }
         Text("Laufklar 0.1 · persönliche Vorschau · Kotlin & Jetpack Compose · Karten: osmdroid (Apache 2.0), © OpenStreetMap-Mitwirkende (ODbL).",color=Muted,fontSize=11.sp)
     }
+}
+
+
+@Composable
+private fun OfflineVoiceControls(settings: OfflineVoiceSettings, onChange: (OfflineVoiceSettings) -> Unit) {
+    val context = LocalContext.current
+    var reload by remember { mutableIntStateOf(0) }
+    val speech = remember(context, reload) { AudioCoach(context, settings) }
+    DisposableEffect(speech) { onDispose { speech.close() } }
+    LaunchedEffect(speech, settings) { speech.configure(settings) }
+    val voices by speech.offlineVoices.collectAsState()
+    val status by speech.voiceStatus.collectAsState()
+    val settingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { reload++ }
+    var chooseVoice by remember { mutableStateOf(false) }
+    var settingsUnavailable by remember { mutableStateOf(false) }
+    val automatic = "Automatisch · beste verfügbare Qualität"
+    fun voiceLabel(index: Int): String {
+        val region = voices[index].locale.getDisplayCountry(Locale.GERMAN)
+        return "Stimme ${index + 1} · ${region.ifBlank { "Deutsch" }}"
+    }
+    val voiceIndex = voices.indexOfFirst { it.name == settings.name }
+    val current = when {
+        settings.name == null -> automatic
+        voiceIndex >= 0 -> voiceLabel(voiceIndex)
+        else -> "Gespeicherte Stimme fehlt"
+    }
+
+    Text("Offline-Stimme", fontWeight = FontWeight.Medium)
+    OutlinedButton(onClick = { chooseVoice = true }, enabled = voices.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+        Text(current)
+    }
+    Text("Sprechtempo · ${settings.ratePercent} %", color = Muted, fontSize = 12.sp)
+    val rateRange = OfflineVoiceSettings.rateRange
+    Slider(value = settings.ratePercent.toFloat(), onValueChange = { onChange(settings.copy(ratePercent = it.roundToInt())) },
+        valueRange = rateRange.first.toFloat()..rateRange.last.toFloat(), steps = 5, enabled = voices.isNotEmpty())
+    OutlinedButton(
+        onClick = {
+            speech.preview(settings,
+                "Ein Kilometer geschafft. Dein Puls liegt bei 128. Stell das Band auf etwa sechs Komma zwei Kilometer pro Stunde.")
+        },
+        enabled = voices.isNotEmpty(), modifier = Modifier.fillMaxWidth()
+    ) {
+        Icon(Icons.Outlined.VolumeUp, null)
+        Spacer(Modifier.width(8.dp))
+        Text("Ansage testen")
+    }
+    Text(status, color = Muted, fontSize = 12.sp)
+    TextButton(onClick = {
+        speech.stop()
+        settingsUnavailable = runCatching { settingsLauncher.launch(Intent("com.android.settings.TTS_SETTINGS")) }
+            .recoverCatching { settingsLauncher.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }.isFailure
+    }) { Text("Android-Sprachausgabe öffnen") }
+    if (settingsUnavailable) Text("Öffne die Sprachausgabe über die Android-Einstellungen.", color = Muted, fontSize = 12.sp)
+
+    if (chooseVoice) AlertDialog(
+        onDismissRequest = { chooseVoice = false },
+        title = { Text("Offline-Stimme wählen") },
+        text = {
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                fun select(name: String?) {
+                    onChange(settings.copy(name = name))
+                    chooseVoice = false
+                }
+                (listOf(null to automatic) + voices.mapIndexed { index, voice -> voice.name to voiceLabel(index) })
+                    .forEach { (name, label) ->
+                        val selected = name == settings.name
+                        Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = { select(name) }),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(12.dp))
+                            Text(label)
+                        }
+                    }
+            }
+        },
+        confirmButton = { TextButton(onClick = { chooseVoice = false }) { Text("Schließen") } }
+    )
 }
