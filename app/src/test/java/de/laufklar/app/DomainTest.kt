@@ -5,6 +5,15 @@ import org.junit.Test
 
 class DomainTest {
     private fun run(seconds:Double=100.0,meters:Double=100.0,pulses:List<Pulse> = emptyList())=Run(started=0,ended=100_000,mode=RunMode.OUTDOOR,workout=Workout.EASY,activeSeconds=seconds,meters=meters,zoneBounds=Profile().bounds,pulses=pulses)
+    @Test fun offlineVoicePreferencesRoundTripAndLegacyProfilesUseAutomaticSelection() {
+        val settings = OfflineVoiceSettings("de-de-voice-2", 90)
+        val profile = Profile(offlineVoice = settings)
+        assertEquals(profile, Codec.profile(Codec.profile(profile)))
+        assertEquals(OfflineVoiceSettings(), Codec.profile(org.json.JSONObject()).offlineVoice)
+        assertNotNull(Profile(offlineVoice = settings.copy(ratePercent = 0)).validate())
+        assertEquals(115, Codec.profile(org.json.JSONObject().put("speechRate", 200)).offlineVoice.ratePercent)
+    }
+
     @Test fun defaultsAreExplicitEstimates(){val p=Profile();assertEquals(181,p.maxHr);assertTrue(p.estimated);assertEquals(listOf(91,109,127,145,163,181),p.bounds);assertNull(p.restingHr)}
     @Test fun measuredAndManualZonesTakePriority(){val p=Profile(measuredMax=190,restingHr=60,reserveZones=true);assertEquals(138,p.bounds[1]);assertFalse(p.estimated);val q=p.copy(customBounds=listOf(90,110,135,155,175,195));assertEquals(135,q.bounds[2]);assertEquals(3,q.zone(135))}
     @Test fun invalidZoneOrderAndMissingRestAreRejected(){assertNotNull(Profile(customBounds=listOf(90,110,100,150,170,190)).validate());assertNotNull(Profile(reserveZones=true).validate());assertNotNull(Profile(weight=Double.NaN).validate())}

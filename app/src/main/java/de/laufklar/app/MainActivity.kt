@@ -577,7 +577,7 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
                 Text("${Metrics.duration(it.elapsed)} · ${it.text}",color=Muted,fontSize=12.sp)
             }
         }
-        run.summary?.let { summary -> RunSummaryCard(run, summary, profile.audio) }
+        run.summary?.let { summary -> RunSummaryCard(run, summary, profile) }
         CardBlock{
             Eyebrow("Laufdetails")
             if(run.note.isNotBlank())Text(run.note,color=Muted)
@@ -651,12 +651,12 @@ fun gpx(run:Run):String=buildString{
 
 
 @Composable
-private fun RunSummaryCard(run: Run, summary: RunSummary, audioEnabled: Boolean) {
+private fun RunSummaryCard(run: Run, summary: RunSummary, profile: Profile) {
     val context = LocalContext.current
-    val speech = remember { AudioCoach(context) }
+    val speech = remember(context, profile.offlineVoice) { AudioCoach(context, profile.offlineVoice) }
     DisposableEffect(speech) { onDispose { speech.close() } }
-    LaunchedEffect(audioEnabled) {
-        if (!audioEnabled) {
+    LaunchedEffect(speech, profile.audio) {
+        if (!profile.audio) {
             speech.stop()
             RunService.instance?.stopSummaryAudio()
         }
