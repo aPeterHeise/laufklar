@@ -135,8 +135,10 @@ internal class CommunityProtocol(private val http: HttpClient) {
     }
 
     suspend fun confirmClub(client: XrpcClient, owner: Account, club: CommunityClub) {
+        // The account server validates this record if it has the Atmosphere Groups schema installed.
         put(client, owner, SpaceAddress(club.did, "org.atgrp.members"), "org.atgrp.confirmation", "self",
-            obj("\$type" to text("org.atgrp.confirmation"), "createdAt" to text(Instant.now().toString())))
+            obj("\$type" to text("org.atgrp.confirmation"), "createdAt" to text(Instant.now().toString())),
+            requireKnownLexicon = false)
     }
 
     suspend fun cancelClub(client: XrpcClient, club: CommunityClub) {
@@ -204,11 +206,24 @@ internal class CommunityProtocol(private val http: HttpClient) {
     suspend fun withdraw(client: XrpcClient, owner: Account, space: SpaceAddress, key: String) =
         delete(client, owner, space, SocialSchema.activity, key)
 
-    private suspend fun put(client: XrpcClient, owner: Account, space: SpaceAddress, type: String, key: String, record: JsonObject) {
-        client.postJson("com.atproto.space.putRecord", obj(
-            "repo" to text(owner.did), "space" to text(space.toString()), "collection" to text(type),
-            "rkey" to text(key), "record" to record, "validate" to JsonPrimitive(true),
-        ))
+    private suspend fun put(
+        client: XrpcClient,
+        owner: Account,
+        space: SpaceAddress,
+        type: String,
+        key: String,
+        record: JsonObject,
+        requireKnownLexicon: Boolean = true,
+    ) {
+        val input = buildMap {
+            put("repo", text(owner.did))
+            put("space", text(space.toString()))
+            put("collection", text(type))
+            put("rkey", text(key))
+            put("record", record)
+            if (requireKnownLexicon) put("validate", JsonPrimitive(true))
+        }
+        client.postJson("com.atproto.space.putRecord", JsonObject(input))
     }
 
     private suspend fun delete(client: XrpcClient, owner: Account, space: SpaceAddress, type: String, key: String) {

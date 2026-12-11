@@ -40,14 +40,14 @@ class TrackingTest {
     private fun start():Run{
         shell("pm grant de.laufklar.app android.permission.POST_NOTIFICATIONS")
         compose.runOnUiThread{compose.activity.startForegroundService(Intent(compose.activity,RunService::class.java).setAction(RunService.START).putExtra("mode",RunMode.TREADMILL.name))}
-        compose.waitUntil(10000){Live.run.value!=null}
+        compose.waitUntil(10000){Live.activeRun.snapshot.run!=null}
         assertEquals(0.0,Live.beltSpeed.value,.001)
         compose.runOnUiThread{RunService.instance!!.speed(10.0)}
-        compose.waitUntil(10000){(Live.run.value?.meters?:0.0)>5}
-        return Live.run.value!!
+        compose.waitUntil(10000){(Live.activeRun.snapshot.run?.meters?:0.0)>5}
+        return Live.activeRun.snapshot.run!!
     }
     private fun finishCleanup(){
-        if(Live.run.value!=null){command(RunService.DISCARD);compose.waitUntil(10000){Live.run.value==null}}
+        if(Live.activeRun.snapshot.run!=null){command(RunService.DISCARD);compose.waitUntil(10000){Live.activeRun.snapshot.run==null}}
         compose.waitUntil(10000){RunService.instance==null}
     }
     private fun notifications()=compose.activity.getSystemService(NotificationManager::class.java)
@@ -102,24 +102,24 @@ class TrackingTest {
             assertEquals(NotificationManager.IMPORTANCE_DEFAULT,channel.importance);assertNull(channel.sound)
             screenshot("tracking-active")
             compose.onNodeWithText("Beenden").performScrollTo().performClick()
-            compose.waitUntil(10000){Live.reviewing.value&&Live.paused.value}
+            compose.waitUntil(10000){Live.activeRun.snapshot.reviewing&&Live.activeRun.snapshot.paused}
             screenshot("tracking-review")
-            val paused=Live.run.value!!
+            val paused=Live.activeRun.snapshot.run!!
             SystemClock.sleep(1200)
-            assertEquals(paused.meters,Live.run.value!!.meters,.001)
-            assertEquals(paused.activeSeconds,Live.run.value!!.activeSeconds,.001)
+            assertEquals(paused.meters,Live.activeRun.snapshot.run!!.meters,.001)
+            assertEquals(paused.activeSeconds,Live.activeRun.snapshot.run!!.activeSeconds,.001)
             compose.onNodeWithText("Zurück zum Lauf").performClick()
-            compose.waitUntil(10000){!Live.paused.value&&!Live.reviewing.value}
-            command(RunService.PAUSE);compose.waitUntil(10000){Live.paused.value}
+            compose.waitUntil(10000){!Live.activeRun.snapshot.paused&&!Live.activeRun.snapshot.reviewing}
+            command(RunService.PAUSE);compose.waitUntil(10000){Live.activeRun.snapshot.paused}
             command(RunService.REVIEW);compose.onNodeWithText("Zurück zum Lauf").performClick()
-            compose.waitUntil(10000){!Live.reviewing.value};assertTrue(Live.paused.value)
+            compose.waitUntil(10000){!Live.activeRun.snapshot.reviewing};assertTrue(Live.activeRun.snapshot.paused)
             command(RunService.REVIEW)
             compose.onNodeWithText("Enddistanz am Laufband · km").performTextInput("2,5")
             compose.activityRule.scenario.recreate()
             compose.onNodeWithText("2,5").assertExists()
             assertTrue(notifications().activeNotifications.any{it.id==71})
             compose.onNodeWithText("Nicht speichern").performClick()
-            compose.waitUntil(10000){Live.run.value==null&&RunService.instance==null}
+            compose.waitUntil(10000){Live.activeRun.snapshot.run==null&&RunService.instance==null}
             assertTrue(repo.runs.value.none{it.id==run.id})
             assertNull(Vault(compose.activity).read("active"))
             val reopened=Repository(compose.activity)
@@ -142,14 +142,14 @@ class TrackingTest {
             runBlocking{repo.setProfile(original.copy(audio=false,healthExport=true))}
             val run=start();testRun=run
             compose.onNodeWithText("Beenden").performScrollTo().performClick()
-            compose.waitUntil(10000){Live.reviewing.value}
+            compose.waitUntil(10000){Live.activeRun.snapshot.reviewing}
             val reviewTime=System.currentTimeMillis()
             compose.onNodeWithText("Enddistanz am Laufband · km").performTextReplacement("0")
             compose.onNodeWithText("Lauf speichern").assertIsNotEnabled()
             compose.onNodeWithText("Enddistanz am Laufband · km").performTextReplacement("1,23")
             SystemClock.sleep(1200)
             compose.onNodeWithText("Lauf speichern").performClick()
-            compose.waitUntil(15000){Live.run.value==null}
+            compose.waitUntil(15000){Live.activeRun.snapshot.run==null}
             val saved=repo.runs.value.single{it.id==run.id}
             assertEquals(1230.0,saved.distance,.001)
             assertTrue(saved.ended!!<=reviewTime+100)
@@ -182,10 +182,10 @@ class TrackingTest {
         try{
             runBlocking{repo.setProfile(original.copy(audio=false,healthExport=false))}
             val run=start()
-            command(RunService.REVIEW);compose.waitUntil(10000){Live.reviewing.value}
-            val estimate=Live.run.value!!.meters
+            command(RunService.REVIEW);compose.waitUntil(10000){Live.activeRun.snapshot.reviewing}
+            val estimate=Live.activeRun.snapshot.run!!.meters
             compose.onNodeWithText("Schätzung speichern").performClick()
-            compose.waitUntil(10000){Live.run.value==null&&RunService.instance==null}
+            compose.waitUntil(10000){Live.activeRun.snapshot.run==null&&RunService.instance==null}
             saved=repo.runs.value.single{it.id==run.id}
             assertNull(saved.correctedMeters);assertEquals(estimate,saved.distance,.001)
             start() // Includes zero-speed assertion before setting the new speed.

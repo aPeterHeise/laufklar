@@ -24,10 +24,10 @@ class ReadinessAndPauseTest {
         shell("pm grant de.laufklar.app android.permission.POST_NOTIFICATIONS")
         compose.runOnUiThread{compose.activity.startForegroundService(Intent(compose.activity,RunService::class.java)
             .setAction(RunService.START).putExtra("mode",mode.name).putExtra("readiness",readiness.name))}
-        compose.waitUntil(10_000){Live.run.value!=null}
+        compose.waitUntil(10_000){Live.activeRun.snapshot.run!=null}
     }
     private fun cleanup(){
-        if(Live.run.value!=null){command(RunService.DISCARD);compose.waitUntil(10_000){Live.run.value==null}}
+        if(Live.activeRun.snapshot.run!=null){command(RunService.DISCARD);compose.waitUntil(10_000){Live.activeRun.snapshot.run==null}}
         compose.waitUntil(10_000){RunService.instance==null}
     }
 
@@ -70,10 +70,10 @@ class ReadinessAndPauseTest {
         try{
             runBlocking{repo.setProfile(original.copy(audio=false,healthExport=false))}
             start(RunMode.TREADMILL,Readiness.UNWELL)
-            compose.waitUntil(10_000){Live.run.value!!.activeSeconds>=1}
-            assertEquals("UNWELL",Live.run.value!!.readiness)
-            assertEquals("UNWELL",Codec.run(Codec.run(Live.run.value!!)).readiness)
-            assertFalse(Live.paused.value)
+            compose.waitUntil(10_000){Live.activeRun.snapshot.run!!.activeSeconds>=1}
+            assertEquals("UNWELL",Live.activeRun.snapshot.run!!.readiness)
+            assertEquals("UNWELL",Codec.run(Codec.run(Live.activeRun.snapshot.run!!)).readiness)
+            assertFalse(Live.activeRun.snapshot.paused)
         }finally{cleanup();runBlocking{repo.setProfile(original)}}
     }
 
@@ -95,24 +95,24 @@ class ReadinessAndPauseTest {
             start(RunMode.OUTDOOR);disableProvider()
             val before=SystemClock.elapsedRealtime()
             send(0f);SystemClock.sleep(1_100);send(0f)
-            assertFalse(Live.paused.value)
+            assertFalse(Live.activeRun.snapshot.paused)
             SystemClock.sleep(1_100);send(0f)
-            assertTrue(Live.autoPaused.value);assertTrue(Live.paused.value)
+            assertTrue(Live.activeRun.snapshot.autoPaused);assertTrue(Live.activeRun.snapshot.paused)
             assertTrue(SystemClock.elapsedRealtime()-before<4_000)
             send(2f);SystemClock.sleep(1_100);send(2f)
-            assertFalse(Live.paused.value);assertFalse(Live.autoPaused.value);disableProvider()
-            assertEquals(1,Live.run.value!!.pauses.size)
+            assertFalse(Live.activeRun.snapshot.paused);assertFalse(Live.activeRun.snapshot.autoPaused);disableProvider()
+            assertEquals(1,Live.activeRun.snapshot.run!!.pauses.size)
 
             // A later delivery of old stopped samples cannot pause the running user.
-            repeat(3){SystemClock.sleep(1_100);send(0f,2_000);assertFalse(Live.paused.value)}
+            repeat(3){SystemClock.sleep(1_100);send(0f,2_000);assertFalse(Live.activeRun.snapshot.paused)}
             send(0f);SystemClock.sleep(1_100);send(0f);SystemClock.sleep(1_200)
             compose.runOnUiThread{RunService.instance!!.onLocationChanged(listOf(fix(0f,50),fix(2f)))}
-            assertFalse(Live.paused.value)
+            assertFalse(Live.activeRun.snapshot.paused)
 
-            command(RunService.PAUSE);compose.waitUntil(10_000){Live.paused.value}
-            assertFalse(Live.autoPaused.value)
+            command(RunService.PAUSE);compose.waitUntil(10_000){Live.activeRun.snapshot.paused}
+            assertFalse(Live.activeRun.snapshot.autoPaused)
             send(2f);SystemClock.sleep(1_100);send(2f)
-            assertTrue(Live.paused.value);assertFalse(Live.autoPaused.value)
+            assertTrue(Live.activeRun.snapshot.paused);assertFalse(Live.activeRun.snapshot.autoPaused)
         }finally{cleanup();runBlocking{repo.setProfile(original)}}
     }
 }
