@@ -5,6 +5,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
+import de.laufklar.app.community.Community
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -19,9 +20,11 @@ import javax.crypto.spec.GCMParameterSpec
 
 class LaufklarApp : Application() {
     lateinit var repository: Repository
+    internal val community by lazy { Community(this) }
     override fun onCreate() { super.onCreate(); repository = Repository(this); Live.initialize(this) }
 }
 fun Context.repo() = (applicationContext as LaufklarApp).repository
+internal fun Context.community() = (applicationContext as LaufklarApp).community
 
 class Vault(context:Context) {
     private val directory = File(context.noBackupFilesDir,"vault").apply{mkdirs()}

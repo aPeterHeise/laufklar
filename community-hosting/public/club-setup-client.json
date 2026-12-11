@@ -1,0 +1,19 @@
+{
+  "client_id": "https://laufklar.apps.pheise.de/club-setup-client.json",
+  "client_name": "Laufklar Club-Einrichtung",
+  "client_uri": "https://laufklar.apps.pheise.de/",
+  "application_type": "web",
+  "redirect_uris": [
+    "https://laufklar.apps.pheise.de/club-setup.html"
+  ],
+  "grant_types": [
+    "authorization_code",
+    "refresh_token"
+  ],
+  "response_types": [
+    "code"
+  ],
+  "token_endpoint_auth_method": "none",
+  "dpop_bound_access_tokens": true,
+  "scope": "atproto space:de.pheise.apps.laufklar.clubRuns?manage=create"
+}

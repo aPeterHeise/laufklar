@@ -94,6 +94,16 @@ class AppTest {
         compose.onNodeWithText("Datenschutz & Forschungsgrundlagen").performScrollTo().performClick()
         compose.onNodeWithText("Deine Daten.\nBei dir.").assertIsDisplayed()
     }
+    @Test fun communityShowsLoginAndPublicClubWithoutMemberData() {
+        awaitReady()
+        compose.onNodeWithText("Community", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("Mit deinem AT-Protocol-Konto anmelden").assertIsDisplayed()
+        compose.onNodeWithText("Eurosky-Konto erstellen").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Entdecken").performScrollTo().performClick()
+        compose.onNodeWithText("Läufer München").assertIsDisplayed()
+        compose.onNodeWithText("Melde dich an, um den Beitritt anzufragen.").assertIsDisplayed()
+        compose.onNodeWithText("Wochenrangliste").assertDoesNotExist()
+    }
     @Test fun researchGoalCanBeAdoptedAndChanged() {
         awaitReady()
         val repo = compose.activity.repo()

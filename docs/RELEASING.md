@@ -34,6 +34,8 @@ Die Firebase-Anmeldung bleibt in der lokalen CLI-Konfiguration außerhalb des Re
 
 Das Werkzeug prüft SHA-256, Dateiname, Dateigröße und den GitHub-Asset-Digest, soweit vorhanden. Entwürfe, fehlende Dateien oder abweichende Prüfsummen werden nicht verteilt. Bei verspäteten Assets wartet es bis zu einer Minute. Ein zweiter Build ist nicht erforderlich; das Update behält die vorhandene Signatur.
 
+Eine interne Vorschau kann direkt aus dem geprüften, signierten PR-Build an Firebase App Distribution gehen. Dazu die APK-Version und den Signaturfingerabdruck mit `apksigner` prüfen, einen SHA-256-Hash protokollieren und `firebase appdistribution:distribute` mit der vorhandenen App-ID, den Release-Notizen und `--testers-file .firebase-testers` aufrufen. So bleibt der Download auf die eingeladenen Tester beschränkt.
+
 ## Empfänger
 
 Ein Upload wird nur auf ausdrückliche Anweisung des Eigentümers ausgeführt.
@@ -58,3 +60,18 @@ Diese Kennungen sind keine Zugangsdaten. Die bereitgestellte `google-services.js
 
 - [Firebase: APKs mit der CLI verteilen](https://firebase.google.com/docs/app-distribution/android/distribute-cli)
 - [Firebase: Servicekonto und Zugangsdaten](https://firebase.google.com/docs/app-distribution/authenticate-service-account?platform=android)
+
+## Community-Hosting und AT Protocol
+
+Der Onepager und die OAuth-Dateien liegen in `community-hosting/public`. Deployments gehen ausschließlich an die Site `laufklar-community`.
+
+```bash
+npm ci --prefix community-hosting
+npm run --prefix community-hosting build
+firebase deploy --config community-hosting/firebase.json --only hosting --project peter-heise-website-2026
+```
+
+- `laufklar.apps.pheise.de` verweist per CNAME auf `laufklar-community.web.app`.
+- `_lexicon.laufklar.apps.pheise.de` enthält `did=did:plc:cwjkpii2bsumw4tk3iypqy6d`. Das ist das öffentliche Konto für die fünf Schemas, keine Anmeldung und kein Zugriff auf Laufdaten.
+- Schemas einmalig als Kontoinhaber in [Laufklar-Datenformate](https://laufklar-community.web.app/schema-publisher.html) veröffentlichen. Danach als Gruppenadmin den [Mitglieder-Space für Läufer München](https://laufklar-community.web.app/club-setup.html) anlegen. Diese Schritte können mit derselben Einstellungen erneut ausgeführt werden. Der Gruppen-Space verwendet einen eigenen privaten Bereich unter der bereits bestehenden Gruppen-DID.
+- Für einen neuen Signaturschlüssel den Fingerabdruck in `public/.well-known/assetlinks.json` aktualisieren und die bestätigten App-Links auf Android erneut prüfen.

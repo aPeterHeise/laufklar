@@ -1,0 +1,14 @@
+{
+  "lexicon": 1,
+  "id": "de.pheise.apps.laufklar.friendInbox",
+  "defs": {
+    "main": {
+      "type": "space",
+      "key": "literal:self",
+      "description": "Private inbox for Laufklar friendship events.",
+      "collections": [
+        "de.pheise.apps.laufklar.friendEvent"
+      ]
+    }
+  }
+}
