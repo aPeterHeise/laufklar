@@ -142,9 +142,26 @@ class TreadmillCoachingTest {
         assertTrue(plan.missions.isEmpty())
         val coach = SessionCoach(plan.copy(pulseTarget = PulseTarget(108, 124, TargetSource.OBSERVED_EASY)), emptyList(), profile)
         val cues = (0..800).mapNotNull { t -> coach.update(at(full, t), start + t * 1000L) }
-        assertTrue(cues.any { it.kind == CueKind.DISTANCE })
-        assertTrue(cues.none { it.kind == CueKind.TASK || it.kind == CueKind.EFFORT || it.text.contains("Pace") })
+        assertTrue(cues.any { it.kind == CueKind.DISTANCE && it.text.contains("Puls 135") })
+        assertTrue(cues.all { it.kind == CueKind.START || it.kind == CueKind.DISTANCE })
+        assertFalse(cues.first().text.contains("Richtwert"))
         assertTrue(coach.finish(full).missionAttempts.isEmpty())
+    }
+
+    @Test fun freeRunLearnsSilentlyAndExplainsSustainedZoneFiveSeparately() {
+        val plan = WorkoutPlanning(profile, emptyList(), RunMode.TREADMILL, Readiness.READY, start, BeltIntent.FREE)
+            .preview(Workout.EASY, null, false)
+        val full = trace()
+        val coach = SessionCoach(plan, emptyList(), profile)
+        val cues = (0..400).mapNotNull { t -> coach.update(at(full, t), start + t * 1000L) }
+        assertNotNull(coach.snapshot(at(full, 400)).sessionPlan?.pulseTarget)
+        assertTrue(cues.all { it.kind == CueKind.START || it.kind == CueKind.DISTANCE })
+
+        val high = trace(hr = profile.bounds[4])
+        val monitor = SessionCoach(plan, emptyList(), profile)
+        val warnings = (0..40).mapNotNull { t -> monitor.update(at(high, t), start + t * 1000L) }
+            .filter { it.kind == CueKind.EFFORT }
+        assertTrue(warnings.single().text.contains("seit 30 Sekunden in Zone 5"))
     }
 
     @Test fun boundedTaskEndsAndSecondTaskRequiresAnExplicitStart() {

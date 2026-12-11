@@ -169,7 +169,10 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
         val match = routeMatch?.takeIf { now - (run.points.lastOrNull()?.time ?: 0) in 0..10_000 }
         val attempt = runner.current
         if (treadmill && attempt == null && !effort.active && !driftEpisode && !resumed) {
-            belt.learn(snapshot(run))?.let { return emit(run, CueKind.GUIDANCE, it) }
+            belt.learn(snapshot(run))?.let {
+                return emit(run, CueKind.GUIDANCE,
+                    "Dein Puls war drei Minuten gleichmäßig. Für lockere Abschnitte orientieren wir uns vorläufig an ${it.low} bis ${it.high} Schlägen.")
+            }
         }
         if (attempt != null) {
             val increasedLoad = effort.active || driftEpisode
@@ -263,10 +266,9 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
         val hr = Metrics.freshHr(run.pulses, now)
         if (events.isEmpty()) {
             offered = plan.missions.isNotEmpty()
-            val target = plan.pulseTarget?.let { " Lockerer Richtwert: ${it.low} bis ${it.high} Schläge, ${beltTargetSource(plan, it)}." }.orEmpty()
             val intro = if (offered) "Fünf Minuten ankommen. Danach ${plan.missions.first().title}." else
                 "Du bestimmst Tempo und Dauer. Ich melde Strecke und Puls."
-            return emit(run, CueKind.START, "${plan.title}. $intro$target")
+            return emit(run, CueKind.START, "${plan.title}. $intro")
         }
         val attempt = runner.current
         val fast = attempt?.id?.phases(plan.extraRepetitions)?.getOrNull(attempt.phase)?.fast == true
@@ -325,9 +327,7 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
                     beltOffer = BeltSpeed.roundedPace(recent.pace)?.let { BeltOffer(id, it) }
                 } else beltOffer = null
             }
-            belt.learn(snapshot(run))?.let {
-                return emit(run, CueKind.GUIDANCE, "$it Der Richtwert stammt aus drei gleichmäßigen Minuten heute.")
-            }
+            belt.learn(snapshot(run))
         } else beltOffer = null
         if (run.workout == Workout.LONG && !planDurationSaid && run.plannedSeconds?.let { t >= it } == true && runner.current == null) {
             planDurationSaid = true

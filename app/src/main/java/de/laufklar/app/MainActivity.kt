@@ -382,8 +382,6 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
     val session = run.sessionPlan
     val attempt = run.missionAttempts.lastOrNull()
     val active = attempt?.takeIf { it.state == MissionState.ACTIVE }
-    val target = session?.pulseTarget
-    val orientation = target ?: PulseTarget(run.zoneBounds[1], run.zoneBounds[2] - 1, session?.source ?: LearningEvaluator.source(profile))
     val (phase, previous) = when {
         session == null -> {
             val phases = run.phases.ifEmpty { Training.fallback(run.workout) }
@@ -404,8 +402,8 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
     Page{
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Eyebrow(if(snapshot.autoPaused)"AUTO-PAUSE" else if(paused)"PAUSE" else "LIVE · ${run.mode.label}",Lime);Text(run.workoutLabel(),color=Muted,fontSize=12.sp)}
         if (treadmill) {
-            TreadmillMetrics(run, hr, orientation, speed)
-            TreadmillTaskCard(run, hr, paused, onSkip = { command(RunService.SKIP_MISSION) },
+            TreadmillMetrics(run, hr, speed)
+            TreadmillTaskCard(run, paused, onSkip = { command(RunService.SKIP_MISSION) },
                 onStart = { offer ->
                     context.startService(Intent(context, RunService::class.java).setAction(RunService.START_BELT_OFFER)
                         .putExtra(RunService.BELT_OFFER_MISSION, offer.mission.name)

@@ -57,7 +57,7 @@ Die Outdoor-Aufgaben und ihre Auswahl beschreibt der [Coaching-Plan](docs/COACHI
 
 ## Der Trainer im Alltag
 
-Draußen lernt der Trainer den Pulsrichtwert aus drei Läufen mit gleichmäßigen Abschnitten und ausreichend Pulsdaten. Am Laufband kann er bereits aus drei ruhigen Minuten mit stabilem Tempo und Puls einen vorläufigen Bereich ableiten. Für die Live-Ermittlung braucht die App das Bandtempo und eine stabile Steigung. Prüfe den Startwert von 0 %, wenn das Band geneigt ist. Ein geeigneter gespeicherter Lauf kann den Richtwert für die zweite Einheit liefern. Neue geeignete Abschnitte helfen beim Nachjustieren. Bis dahin zeigt die App am Laufband die lockere Orientierung aus deinen Profilzonen.
+Draußen lernt der Trainer den Pulsrichtwert aus drei Läufen mit gleichmäßigen Abschnitten und ausreichend Pulsdaten. Am Laufband kann er bereits aus drei ruhigen Minuten mit stabilem Tempo und Puls einen vorläufigen Bereich ableiten. Für die Live-Ermittlung braucht die App das Bandtempo und eine stabile Steigung. Prüfe den Startwert von 0 %, wenn das Band geneigt ist. Geeignete Läufe helfen, den Richtwert für spätere Aufgaben anzupassen. Die Pulsansicht zeigt deinen aktuellen Puls, die Profilzone und den Bereich der Zone 2. Ein Pulsziel erscheint bei der Aufgabe, für die es gilt.
 
 Es gibt keinen 12-Wochen-Abschluss und keine automatische Zielverschärfung. Empfehlungen werden aus lokal aufgezeichneten Läufen neu berechnet:
 

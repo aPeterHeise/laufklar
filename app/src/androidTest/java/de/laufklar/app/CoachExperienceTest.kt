@@ -27,6 +27,31 @@ class CoachExperienceTest {
         compose.onNodeWithText("TRAINING ABGESCHLOSSEN").assertDoesNotExist()
     }
 
+    @Test fun freeTreadmillDialShowsProfileZoneAndDistanceWithoutATrainingTarget() {
+        ready()
+        val profile = Profile(customBounds = listOf(90, 110, 125, 140, 155, 170))
+        val now = System.currentTimeMillis()
+        val target = PulseTarget(111, 121, TargetSource.OBSERVED_EASY)
+        val plan = WorkoutPlanning(profile, emptyList(), RunMode.TREADMILL, Readiness.READY, now, BeltIntent.FREE)
+            .preview(Workout.EASY, null, false).copy(pulseTarget = target,
+                learning = LearningSnapshot(runIds = listOf("a", "b", "c"), target = target))
+        val run = Run(started = now - 900_000, mode = RunMode.TREADMILL, workout = Workout.EASY,
+            activeSeconds = 900.0, meters = 2800.0, zoneBounds = profile.bounds, sessionPlan = plan,
+            pulses = listOf(Pulse(now - 2000, 898.0, 137), Pulse(now - 1000, 899.0, 137), Pulse(now, 900.0, 137)))
+        compose.activityRule.scenario.onActivity {
+            it.setContent { MaterialTheme { ActiveScreen(ActiveRunSnapshot(run, RunPhase.Recording), profile) {} } }
+        }
+        compose.onNodeWithText("Puls").performClick()
+        compose.onNodeWithText("137").assertIsDisplayed()
+        compose.onNodeWithText("bpm · Zone 3").assertIsDisplayed()
+        compose.onNodeWithText("Zone 2 · 110–124 bpm").assertIsDisplayed()
+        compose.onNodeWithContentDescription("2,80 geschätzte Kilometer").assertIsDisplayed()
+        compose.onNodeWithText("FREIES LAUFEN").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Du bestimmst Tempo und Dauer.").assertIsDisplayed()
+        compose.onNodeWithText("111–121", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Zone 4 · Tempo").assertDoesNotExist()
+    }
+
     @Test fun treadmillControlsAndPulseDialStayAvailableAfterSkippingTheOfferedMission() {
         ready()
         InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("pm grant de.laufklar.app android.permission.POST_NOTIFICATIONS").close()
@@ -39,7 +64,7 @@ class CoachExperienceTest {
             compose.waitUntil(10_000) { Live.activeRun.snapshot.run?.missionAttempts?.isNotEmpty() == true }
             compose.onNodeWithTag("treadmill-metrics").performTouchInput { swipeLeft() }
             compose.onNodeWithText("Puls").assertIsSelected()
-            compose.onNodeWithText("Zone 4 · Tempo").assertExists()
+            compose.onNodeWithText("Zone 2 · ", substring = true).assertExists()
             compose.onNodeWithTag("treadmill-metrics").performTouchInput { swipeRight() }
             compose.onNodeWithText("Übersicht").assertIsSelected()
             compose.onNodeWithText("Puls").performClick()
