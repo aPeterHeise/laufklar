@@ -27,14 +27,13 @@ class TreadmillGuidance(private val plan: SessionPlan, private val profile: Prof
         lastSetting = seconds
     }
 
-    fun learn(run: Run): String? {
+    fun learn(run: Run): PulseTarget? {
         val t = run.activeSeconds
         if (target != null || t < nextLearningCheck || plan.intense || t - lastSetting < 182) return null
         nextLearningCheck = t + 30
         val section = LearningEvaluator.treadmillWindow(run, t - 182, t - 2) ?: return null
         val hr = section.hr!!.roundToInt()
-        target = PulseTarget(hr - 8, hr + 8, TargetSource.OBSERVED_EASY)
-        return "Dein Puls war drei Minuten gleichmäßig. Für lockere Abschnitte orientieren wir uns vorläufig an ${hr - 8} bis ${hr + 8} Schlägen."
+        return PulseTarget(hr - 8, hr + 8, TargetSource.OBSERVED_EASY).also { target = it }
     }
 
     fun cue(run: Run, hr: Int?, lastInfo: Double, canIncrease: Boolean): TreadmillCue? {
@@ -94,21 +93,4 @@ class TreadmillGuidance(private val plan: SessionPlan, private val profile: Prof
                 samples.all { it.bpm < low } && samples.zipWithNext().none { (a, b) -> a.time - b.time > 5_000 }
         }
     }
-}
-
-fun beltTargetSource(plan: SessionPlan?, target: PulseTarget): String {
-    if (target.source != TargetSource.OBSERVED_EASY) return target.source.label
-    if (plan?.learning?.target != target) return "aus drei gleichmäßigen Minuten heute"
-    return when (val count = plan.learning.runIds.size) {
-        0 -> target.source.label
-        1 -> "vorläufig aus einem früheren Laufbandlauf"
-        else -> "aus $count früheren Laufbandläufen"
-    }
-}
-
-fun beltTargetPosition(hr: Int, target: PulseTarget): String = when {
-    hr > target.high -> "Über dem lockeren Richtwert"
-    hr >= target.high - 2 -> "Am oberen Rand des lockeren Richtwerts"
-    hr < target.low -> "Unter dem lockeren Richtwert"
-    else -> "Im lockeren Richtwert"
 }

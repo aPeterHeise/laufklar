@@ -53,7 +53,7 @@ class EffortMonitor {
         if (target == null) target = responseTarget
         lastWarning = seconds; lastWarnedHr = hr; reminders++; settlingUntil = seconds + 180
         if (belt) return EffortCue(if (reminders == 1)
-            "Dein Puls bleibt seit einer halben Minute über dem oberen Zonenbereich. Nimm Tempo heraus, damit die Belastung sinkt."
+            "Dein Puls liegt seit 30 Sekunden in Zone 5. Nimm Tempo heraus, damit die Belastung sinkt."
             else "Dein Puls bleibt bei $hr. Nimm bei Bedarf weiter Tempo heraus.")
         val text = when (explanationCount++) {
             0 -> if (estimatedTarget)

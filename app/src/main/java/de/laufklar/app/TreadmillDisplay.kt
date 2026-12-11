@@ -140,7 +140,7 @@ fun Run.workoutLabel(): String = when {
 }
 
 @Composable
-fun TreadmillMetrics(run: Run, hr: Int?, orientation: PulseTarget, speed: Double) {
+fun TreadmillMetrics(run: Run, hr: Int?, speed: Double) {
     key(run.id) {
         val pager = rememberPagerState(pageCount = { 2 })
         val scope = rememberCoroutineScope()
@@ -162,7 +162,7 @@ fun TreadmillMetrics(run: Run, hr: Int?, orientation: PulseTarget, speed: Double
                         Stat(hr?.toString() ?: "—", "Puls · bpm", Peach)
                     }
                 } else {
-                    PulseDial(hr, orientation, run.zoneBounds, beltTargetSource(run.sessionPlan, orientation))
+                    PulseDial(hr, run.zoneBounds, run.meters)
                 }
             }
         }
@@ -170,7 +170,7 @@ fun TreadmillMetrics(run: Run, hr: Int?, orientation: PulseTarget, speed: Double
 }
 
 @Composable
-fun TreadmillTaskCard(run: Run, hr: Int?, paused: Boolean, onSkip: () -> Unit, onStart: (BeltOffer) -> Unit) {
+fun TreadmillTaskCard(run: Run, paused: Boolean, onSkip: () -> Unit, onStart: (BeltOffer) -> Unit) {
     val session = run.sessionPlan
     val attempt = run.missionAttempts.lastOrNull()
     val active = attempt?.takeIf { it.state == MissionState.ACTIVE }
@@ -184,7 +184,7 @@ fun TreadmillTaskCard(run: Run, hr: Int?, paused: Boolean, onSkip: () -> Unit, o
         when {
             warmup -> {
                 TimeRemaining("Ankommen", session.warmup - run.activeSeconds, session.warmup)
-                Text("Beginne in deinem eigenen Rhythmus.")
+                Text(if (session.beltIntent == BeltIntent.FREE) "Du bestimmst Tempo und Dauer." else "Beginne in deinem eigenen Rhythmus.")
             }
             active != null -> {
                 Text(active.id.beltPurpose(), color = Muted, fontSize = 13.sp)
@@ -211,9 +211,9 @@ fun TreadmillTaskCard(run: Run, hr: Int?, paused: Boolean, onSkip: () -> Unit, o
                         TimeRemaining(active.id.title, duration - elapsed, duration)
                     }
                 }
-                if (!active.id.intense) {
-                    if (active.id == MissionId.M03) session?.pulseTarget?.let { Text("Richtwert bis ${it.high} bpm · ${beltTargetSource(session, it)}") }
-                    else BeltSpeed.text(active.pace)?.let { Text("Ziel etwa $it") }
+                when {
+                    active.id == MissionId.M03 -> session?.pulseTarget?.let { Text("Pulsziel für diese Aufgabe · bis ${it.high} bpm") }
+                    !active.id.intense -> BeltSpeed.text(active.pace)?.let { Text("Ziel etwa $it") }
                 }
             }
             waiting -> {
@@ -223,22 +223,15 @@ fun TreadmillTaskCard(run: Run, hr: Int?, paused: Boolean, onSkip: () -> Unit, o
                 Text("Wir warten auf einen gleichmäßigen Abschnitt mit verwertbaren Messwerten.", color = Muted)
             }
             else -> {
-                Eyebrow(if ((session?.intense == true || run.workout == Workout.BASELINE) && attempt?.startedAt != null) "Locker auslaufen" else "Freies Laufen", Lime)
+                val cooldown = (session?.intense == true || run.workout == Workout.BASELINE) &&
+                    attempt?.startedAt != null && attempt.state != MissionState.ABORTED
+                Eyebrow(if (cooldown) "Locker auslaufen" else "Freies Laufen", Lime)
                 Text("Du bestimmst Tempo und Dauer.")
-                if (attempt?.state?.terminal == true) {
-                    Text(if (attempt.startedAt != null) "Aufgabe beendet. ${attempt.result}" else attempt.result, color = Muted)
-                    if (offer == null) Text("Für heute läuft keine weitere Aufgabe.", color = Muted, fontSize = 13.sp)
+                if (attempt?.state?.terminal == true && attempt.result.isNotBlank()) {
+                    Text(attempt.result, color = Muted)
                 }
             }
         }
-        val target = session?.pulseTarget
-        if (target != null) {
-            Text("Locker · ${target.low}–${target.high} bpm · ${beltTargetSource(session, target)}", color = Lime, fontSize = 12.sp)
-            if (hr != null) Text(beltTargetPosition(hr, target), color = Muted, fontSize = 12.sp)
-        }
-        val zones = session?.source?.label
-        if (hr == null) Text("Kein frischer Puls", color = Muted, fontSize = 12.sp)
-        else Text("${pulseZoneLabel(hr, run.zoneBounds)}${zones?.let { " · $it" }.orEmpty()}", color = Muted, fontSize = 12.sp)
         if (!paused && (warmup || waiting || active != null || offer != null)) {
             if (offer != null) Button(onClick = { showOffer = true }) { Text("Noch eine Aufgabe") }
             TextButton(onClick = onSkip) { Text(if (warmup && session.beltIntent == BeltIntent.FREE) "Ankommen ausblenden" else "Frei weiterlaufen") }
@@ -248,8 +241,9 @@ fun TreadmillTaskCard(run: Run, hr: Int?, paused: Boolean, onSkip: () -> Unit, o
         onDismissRequest = { showOffer = false },
         title = { Text(offer.mission.title) },
         text = {
-            Text("${offer.mission.beltPurpose()} Drei Minuten bei ungefähr ${BeltSpeed.text(offer.pace)}." +
-                if (offer.mission == MissionId.M03) " Richtwert bis ${session?.pulseTarget?.high} bpm." else "")
+            val goal = if (offer.mission == MissionId.M03) "Drei Minuten mit einem Pulsziel von bis zu ${session?.pulseTarget?.high} bpm."
+                else "Drei Minuten bei ungefähr ${BeltSpeed.text(offer.pace)}."
+            Text("${offer.mission.beltPurpose()} $goal")
         },
         confirmButton = { Button(onClick = { showOffer = false; onStart(offer) }) { Text("Starten") } },
         dismissButton = { TextButton(onClick = { showOffer = false; onSkip() }) { Text("Frei weiterlaufen") } }
@@ -269,9 +263,12 @@ private fun RemainingBar(remaining: Double, total: Int) {
 }
 
 @Composable
-fun PulseDial(hr: Int?, target: PulseTarget, bounds: List<Int>, sourceLabel: String = target.source.label) {
-    val minimum = minOf(bounds.first() - 10, target.low - 8)
-    val maximum = maxOf(bounds.last() + 5, target.high + 8)
+private fun PulseDial(hr: Int?, bounds: List<Int>, meters: Double) {
+    val minimum = bounds.first() - 10
+    val maximum = bounds.last() + 5
+    val zoneTwoStart = bounds[1]
+    val zoneTwoEnd = bounds[2]
+    val distance = Metrics.km(meters)
     fun angle(bpm: Int) = 180f + 180f * (bpm.coerceIn(minimum, maximum) - minimum) / (maximum - minimum)
 
     CardBlock {
@@ -283,9 +280,7 @@ fun PulseDial(hr: Int?, target: PulseTarget, bounds: List<Int>, sourceLabel: Str
                 val topLeft = center - Offset(radius, radius)
                 val diameter = Size(radius * 2, radius * 2)
                 drawArc(Muted.copy(alpha = .22f), 180f, 180f, false, topLeft, diameter, style = Stroke(stroke))
-                drawArc(Peach, angle(bounds[3]), angle(bounds[4]) - angle(bounds[3]), false,
-                    topLeft, diameter, style = Stroke(stroke))
-                drawArc(Lime, angle(target.low), angle(target.high + 1) - angle(target.low), false,
+                drawArc(Lime, angle(zoneTwoStart), angle(zoneTwoEnd) - angle(zoneTwoStart), false,
                     topLeft, diameter, style = Stroke(stroke))
                 if (hr != null) {
                     val radians = Math.toRadians(angle(hr).toDouble())
@@ -299,11 +294,12 @@ fun PulseDial(hr: Int?, target: PulseTarget, bounds: List<Int>, sourceLabel: Str
                 Text(if (hr == null) "Kein frischer Puls" else "bpm · ${pulseZoneLabel(hr, bounds)}", fontSize = 12.sp, color = Muted)
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
-            Text("${target.low}–${target.high} · locker", color = Lime, fontSize = 13.sp)
-            Text("Zone 4 · Tempo", color = Peach, fontSize = 13.sp)
-        }
-        Text(sourceLabel, fontSize = 12.sp, color = Muted, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("$distance km", fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+                .background(Ink, RoundedCornerShape(8.dp)).padding(horizontal = 16.dp, vertical = 4.dp)
+                .clearAndSetSemantics { contentDescription = "$distance geschätzte Kilometer" })
+        Text("Zone 2 · $zoneTwoStart–${zoneTwoEnd - 1} bpm", color = Lime, fontSize = 13.sp,
+            modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
