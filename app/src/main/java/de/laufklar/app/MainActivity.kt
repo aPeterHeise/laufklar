@@ -92,7 +92,8 @@ class MainActivity:ComponentActivity(){
 @Composable fun Laufklar(initialPrivacy:Boolean, communityIntent: Int = 0){
     val context=LocalContext.current;val repo=remember{context.repo()};val scope=rememberCoroutineScope()
     val profile by repo.profile.collectAsStateWithLifecycle();val runs by repo.runs.collectAsStateWithLifecycle();val ready by repo.ready.collectAsStateWithLifecycle();val storageError by repo.error.collectAsStateWithLifecycle()
-    val active by Live.run.collectAsStateWithLifecycle()
+    val live by Live.activeRun.state.collectAsStateWithLifecycle()
+    val active=live.run
     var tab by rememberSaveable{mutableIntStateOf(0)};var detailId by rememberSaveable{mutableStateOf<String?>(null)}
     var privacy by rememberSaveable{mutableStateOf(initialPrivacy)};var sensorDialog by remember{mutableStateOf(false)}
     var notice by remember{mutableStateOf<String?>(null)};var requested by remember{mutableStateOf<(() -> Unit)?>(null)}
@@ -149,7 +150,7 @@ class MainActivity:ComponentActivity(){
             when{
                 !ready->Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
                 privacy->PrivacyScreen{privacy=false}
-                active!=null->ActiveScreen(active!!,profile,onConnect=::connectSensor)
+                active!=null->ActiveScreen(live,profile,onConnect=::connectSensor)
                 detailId!=null->{val r=runs.find{it.id==detailId};if(r==null)LaunchedEffect(detailId){detailId=null}else DetailScreen(r,profile,onBack={detailId=null},onNotice={notice=it},onCommunity={detailId=null;tab=4})}
                 tab==0->Home(profile,runs,onStart={m,w,r->start(m,w,r)},onConnect=::connectSensor,onProfile={tab=3},onTempoStart={m,w,r,min,path,token->start(m,w,r,min,path,token)},onBeltStart={w,r,intent,min,token->start(RunMode.TREADMILL,w,r,min,false,token,intent)})
                 tab==1->History(runs){detailId=it.id}
@@ -366,13 +367,15 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
         Text("Auf der Laufstartseite verbindet sich dein gespeicherter Sensor automatisch. Nach dem Lauf und außerhalb der App ohne Aufzeichnung wird die Verbindung freigegeben. Veraltete Pulswerte steuern das Coaching nicht.",fontSize=12.sp,color=Muted)
     }},confirmButton={TextButton(onClick=onDismiss){Text("Fertig")}},dismissButton={TextButton(onClick={Live.sensor.scan()}){Text("Erneut suchen")}})
 }
-@Composable fun ActiveScreen(run:Run,profile:Profile,onConnect:()->Unit){
-    if(run.ended!=null){CooldownScreen(run);return}
-    val context=LocalContext.current;val paused by Live.paused.collectAsStateWithLifecycle();val saving by Live.saving.collectAsStateWithLifecycle()
-    val autoPaused by Live.autoPaused.collectAsStateWithLifecycle()
+@Composable internal fun ActiveScreen(snapshot:ActiveRunSnapshot,profile:Profile,onConnect:()->Unit){
+    val run=snapshot.run ?: return
+    if(snapshot.control==RunControl.OPEN_COMPLETION){CooldownScreen(run,snapshot);return}
+    val context=LocalContext.current
+    val paused=!snapshot.recording
+    val resume=snapshot.control==RunControl.RESUME
+    val canControl=snapshot.control==RunControl.PAUSE || resume
     val message by Live.message.collectAsStateWithLifecycle();val gps by Live.gps.collectAsStateWithLifecycle();val speed by Live.beltSpeed.collectAsStateWithLifecycle();val audio by Live.audioStatus.collectAsStateWithLifecycle()
     val grade by Live.beltGrade.collectAsStateWithLifecycle()
-    val reviewing by Live.reviewing.collectAsStateWithLifecycle()
     var now by remember{mutableLongStateOf(System.currentTimeMillis())};LaunchedEffect(Unit){while(true){now=RunService.instance?.timeNow()?:System.currentTimeMillis();delay(1000)}}
     val hr=Metrics.freshHr(run.pulses,maxOf(now,RunService.instance?.timeNow()?:System.currentTimeMillis()))
     val treadmill = run.mode == RunMode.TREADMILL
@@ -399,10 +402,10 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
     val pace = Metrics.pace(Metrics.recentPace(run.motion,run.activeSeconds))
     fun command(action:String){context.startService(Intent(context,RunService::class.java).setAction(action))}
     Page{
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Eyebrow(if(autoPaused)"AUTO-PAUSE" else if(paused)"PAUSE" else "LIVE · ${run.mode.label}",Lime);Text(run.workoutLabel(),color=Muted,fontSize=12.sp)}
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Eyebrow(if(snapshot.autoPaused)"AUTO-PAUSE" else if(paused)"PAUSE" else "LIVE · ${run.mode.label}",Lime);Text(run.workoutLabel(),color=Muted,fontSize=12.sp)}
         if (treadmill) {
             TreadmillMetrics(run, hr, orientation, speed)
-            TreadmillTaskCard(run, hr, paused || reviewing || saving, onSkip = { command(RunService.SKIP_MISSION) },
+            TreadmillTaskCard(run, hr, paused, onSkip = { command(RunService.SKIP_MISSION) },
                 onStart = { offer ->
                     context.startService(Intent(context, RunService::class.java).setAction(RunService.START_BELT_OFFER)
                         .putExtra(RunService.BELT_OFFER_MISSION, offer.mission.name)
@@ -420,7 +423,7 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
             else Text("${pulseZoneLabel(hr, run.zoneBounds)} · ${session?.source?.label ?: if(profile.estimated)"geschätzte Grenzen" else "deine Grenzen"}",color=Muted,fontSize=12.sp)
         }
         if(treadmill){
-            TreadmillControls(speed, grade, enabled = !saving && !reviewing,
+            TreadmillControls(speed, grade, enabled = snapshot.canEditBelt,
                 onSpeed = { RunService.instance?.speed(it) }, onSpeedStep = { RunService.instance?.adjustSpeed(it) }, onGrade = { RunService.instance?.grade(it) })
         }else{
             val hill = run.motion.lastOrNull()?.takeIf { run.activeSeconds - it.elapsed < 10 }?.grade
@@ -448,48 +451,48 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
                     TextButton(onClick={command(RunService.SKIP_MISSION)}){Text("Aufgabe überspringen")}
             }
         }
-        if(autoPaused)TextButton(onClick={command(RunService.PAUSE)}){Text("Pausiert bleiben · manuelle Pause")}
+        if(snapshot.autoPaused)TextButton(onClick={command(RunService.PAUSE)}){Text("Pausiert bleiben · manuelle Pause")}
         Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
-            OutlinedButton(onClick={command(if(paused)RunService.RESUME else RunService.PAUSE)},enabled=!saving,modifier=Modifier.weight(1f).height(56.dp)){Icon(if(paused)Icons.Outlined.PlayArrow else Icons.Outlined.Pause,null);Text(if(paused)"Weiter" else "Pause")}
-            Button(onClick={command(RunService.REVIEW)},enabled=!saving,modifier=Modifier.weight(1f).height(56.dp)){Text(if(saving)"Schließe ab …" else "Beenden")}
+            OutlinedButton(onClick={command(if(resume)RunService.RESUME else RunService.PAUSE)},enabled=canControl,modifier=Modifier.weight(1f).height(56.dp)){Icon(if(resume)Icons.Outlined.PlayArrow else Icons.Outlined.Pause,null);Text(if(resume)"Weiter" else "Pause")}
+            Button(onClick={command(RunService.REVIEW)},enabled=canControl,modifier=Modifier.weight(1f).height(56.dp)){Text("Beenden")}
         }
         Text(if(profile.audio)audio else "Audio ausgeschaltet",color=Muted,fontSize=12.sp)
         TextButton(onClick=onConnect){Text("Pulsverbindung prüfen")}
     }
-    if(reviewing)FinishRunDialog(run,saving,message,onSave={meters->
+    if(snapshot.control==RunControl.OPEN_REVIEW)FinishRunDialog(run,message,onSave={meters->
         context.startService(Intent(context,RunService::class.java).setAction(RunService.FINISH).apply{meters?.let{putExtra(RunService.FINISH_METERS,it)}})
     },onDiscard={command(RunService.DISCARD)},onContinue={command(RunService.CANCEL_REVIEW)})
 }
-@Composable fun FinishRunDialog(run:Run,saving:Boolean,message:String,onSave:(Double?)->Unit,onDiscard:()->Unit,onContinue:()->Unit){
+@Composable fun FinishRunDialog(run:Run,message:String,onSave:(Double?)->Unit,onDiscard:()->Unit,onContinue:()->Unit){
     var distance by rememberSaveable(run.id){mutableStateOf("")}
     val treadmill=run.mode==RunMode.TREADMILL
     val km=distance.trim().replace(',','.').toDoubleOrNull()
     val valid=distance.isBlank()||(km!=null&&km.isFinite()&&km in .01..200.0)
-    AlertDialog(onDismissRequest={if(!saving)onContinue()},title={Text("Lauf beenden?")},text={
+    AlertDialog(onDismissRequest=onContinue,title={Text("Lauf beenden?")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
             Text("${Metrics.km(run.meters)} km${if(treadmill)" geschätzt" else ""} · ${Metrics.duration(run.activeSeconds)} aktive Zeit")
             Text("Die Aufzeichnung ist während dieser Auswahl pausiert.",color=Muted)
             Text("Nach dem Speichern messen wir bei erhöhtem Live-Puls noch 60 Sekunden deinen Cooldown. Laufzeit und Strecke bleiben dabei unverändert.",color=Muted,fontSize=12.sp)
             if(treadmill){
                 Text("Welche Strecke zeigt dein Laufband? Leer lassen, um die Schätzung aus Tempo und aktiver Zeit zu übernehmen.")
-                OutlinedTextField(distance,{distance=it},label={Text("Enddistanz am Laufband · km")},enabled=!saving,isError=!valid,singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(distance,{distance=it},label={Text("Enddistanz am Laufband · km")},isError=!valid,singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
                 if(!valid)Text("Bitte 0,01 bis 200 km eingeben.",color=Peach)
             }
             Text("Nicht speichern verwirft diesen Lauf auch für den Verlauf und Health Connect.",fontSize=12.sp,color=Muted)
             if(message.startsWith("Abschließen fehlgeschlagen"))Text(message,color=Peach)
         }
     },confirmButton={Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)){
-        Button(onClick={onSave(if(treadmill&&distance.isNotBlank())km!!*1000 else null)},enabled=!saving&&valid,modifier=Modifier.fillMaxWidth()){
-            Text(if(saving)"Schließe ab …" else if(treadmill&&distance.isBlank())"Schätzung speichern" else "Lauf speichern")
+        Button(onClick={onSave(if(treadmill&&distance.isNotBlank())km!!*1000 else null)},enabled=valid,modifier=Modifier.fillMaxWidth()){
+            Text(if(treadmill&&distance.isBlank())"Schätzung speichern" else "Lauf speichern")
         }
-        TextButton(onClick=onDiscard,enabled=!saving,modifier=Modifier.fillMaxWidth()){Text("Nicht speichern",color=Peach)}
-        TextButton(onClick=onContinue,enabled=!saving,modifier=Modifier.fillMaxWidth()){Text("Zurück zum Lauf")}
+        TextButton(onClick=onDiscard,modifier=Modifier.fillMaxWidth()){Text("Nicht speichern",color=Peach)}
+        TextButton(onClick=onContinue,modifier=Modifier.fillMaxWidth()){Text("Zurück zum Lauf")}
     }})
 }
-@Composable fun CooldownScreen(run:Run){
+@Composable internal fun CooldownScreen(run:Run,snapshot:ActiveRunSnapshot){
     val context=LocalContext.current
-    val remaining by Live.cooldownSeconds.collectAsStateWithLifecycle()
-    val saving by Live.saving.collectAsStateWithLifecycle()
+    val cooldown=snapshot.coolingDown
+    val remaining=cooldown?.remaining
     val message by Live.message.collectAsStateWithLifecycle()
     val liveBpm by Live.bpm.collectAsStateWithLifecycle()
     var now by remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
@@ -501,16 +504,23 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
             CardBlock{
                 Eyebrow("Lauf gespeichert",Lime)
                 Row(Modifier.fillMaxWidth()){Stat("${remaining}s","noch messen",Lime);Stat(bpm?.toString()?:"—","Puls · bpm",Peach)}
-                LinearProgressIndicator(progress={1f-(remaining?:0)/60f},modifier=Modifier.fillMaxWidth(),color=Lime,trackColor=Ink)
+                LinearProgressIndicator(progress={1f-remaining/60f},modifier=Modifier.fillMaxWidth(),color=Lime,trackColor=Ink)
                 Text("Die Messung läuft auch bei ausgeschaltetem Bildschirm weiter. Lass den Pulssensor verbunden.",color=Muted)
                 if(bpm==null)Text("Warte auf frischen Puls. Ohne Endwert gibt es keinen Score.",color=Peach,fontSize=12.sp)
             }
-            OutlinedButton(onClick={context.startService(Intent(context,RunService::class.java).setAction(RunService.STOP_COOLDOWN))},modifier=Modifier.fillMaxWidth()){
+            OutlinedButton(onClick={context.startService(Intent(context,RunService::class.java).setAction(RunService.STOP_COOLDOWN))},enabled=!cooldown.stopRequested,modifier=Modifier.fillMaxWidth()){
                 Text("Cooldown vorzeitig beenden")
             }
         }else{
-            if(saving){CircularProgressIndicator(color=Lime);Text("Lauf wird abgeschlossen …",color=Muted)}
-            else {Text(message,color=Peach);FullButton("Speichern erneut versuchen"){context.startService(Intent(context,RunService::class.java).setAction(RunService.FINISH))}}
+            if(snapshot.saving){CircularProgressIndicator(color=Lime);Text("Lauf wird abgeschlossen …",color=Muted)}
+            else {
+                val discard=(snapshot.phase as RunPhase.SaveFailed).discard
+                Text(message,color=Peach)
+                FullButton(if(discard)"Verwerfen erneut versuchen" else "Speichern erneut versuchen"){
+                    val action=if(discard)RunService.DISCARD else RunService.FINISH
+                    context.startService(Intent(context,RunService::class.java).setAction(action))
+                }
+            }
         }
         run.cooldown?.let{ cooldown ->
             CooldownResult(cooldown)

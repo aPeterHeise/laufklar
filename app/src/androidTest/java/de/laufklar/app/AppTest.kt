@@ -72,7 +72,7 @@ class AppTest {
         val state=mutableStateOf(Run(started=System.currentTimeMillis()-60_000,mode=RunMode.TREADMILL,workout=Workout.EASY,activeSeconds=60.0,zoneBounds=Profile().bounds))
         try{
             compose.mainClock.autoAdvance=false
-            compose.activityRule.scenario.onActivity{it.setContent{MaterialTheme{ActiveScreen(state.value,Profile()){}}}}
+            compose.activityRule.scenario.onActivity{it.setContent{MaterialTheme{ActiveScreen(ActiveRunSnapshot(state.value, RunPhase.Recording),Profile()){}}}}
             compose.mainClock.advanceTimeByFrame()
             repeat(4){index->
                 SystemClock.sleep(40);val time=System.currentTimeMillis();val hr=76+index
@@ -135,23 +135,23 @@ class AppTest {
         runBlocking{context.repo().setProfile(context.repo().profile.value.copy(audio=false,healthExport=false))}
         instrumentation.uiAutomation.executeShellCommand("pm grant de.laufklar.app android.permission.POST_NOTIFICATIONS").close()
         compose.runOnUiThread{context.startForegroundService(Intent(context,RunService::class.java).setAction(RunService.START).putExtra("mode",RunMode.TREADMILL.name).putExtra("workout",Workout.EASY.name))}
-        compose.waitUntil(10000){Live.run.value!=null}
+        compose.waitUntil(10000){Live.activeRun.snapshot.run!=null}
         compose.runOnUiThread{RunService.instance!!.speed(10.0)}
-        compose.waitUntil(10000){(Live.run.value?.meters?:0.0)>5}
-        val id=Live.run.value!!.id
+        compose.waitUntil(10000){(Live.activeRun.snapshot.run?.meters?:0.0)>5}
+        val id=Live.activeRun.snapshot.run!!.id
         compose.activityRule.scenario.recreate()
-        compose.waitUntil(10000){Live.run.value?.id==id}
+        compose.waitUntil(10000){Live.activeRun.snapshot.run?.id==id}
         compose.runOnUiThread{compose.activity.startService(Intent(compose.activity,RunService::class.java).setAction(RunService.PAUSE))}
-        compose.waitUntil(10000){Live.paused.value}
-        val paused=Live.run.value!!
+        compose.waitUntil(10000){Live.activeRun.snapshot.paused}
+        val paused=Live.activeRun.snapshot.run!!
         SystemClock.sleep(1500)
-        assertEquals(paused.activeSeconds,Live.run.value!!.activeSeconds,.05)
-        assertEquals(paused.meters,Live.run.value!!.meters,.05)
+        assertEquals(paused.activeSeconds,Live.activeRun.snapshot.run!!.activeSeconds,.05)
+        assertEquals(paused.meters,Live.activeRun.snapshot.run!!.meters,.05)
         compose.runOnUiThread{compose.activity.startService(Intent(compose.activity,RunService::class.java).setAction(RunService.RESUME))}
-        compose.waitUntil(10000){!Live.paused.value}
-        compose.waitUntil(10000){Live.run.value!!.activeSeconds>paused.activeSeconds+1}
+        compose.waitUntil(10000){!Live.activeRun.snapshot.paused}
+        compose.waitUntil(10000){Live.activeRun.snapshot.run!!.activeSeconds>paused.activeSeconds+1}
         compose.runOnUiThread{compose.activity.startService(Intent(compose.activity,RunService::class.java).setAction(RunService.FINISH))}
-        compose.waitUntil(10000){Live.run.value==null}
+        compose.waitUntil(10000){Live.activeRun.snapshot.run==null}
         val saved=compose.activity.repo().runs.value.first{it.id==id}
         assertTrue(saved.meters>5);assertEquals(1,saved.pauses.size);assertNotNull(saved.ended)
         assertEquals(1,compose.activity.repo().runs.value.count{it.id==id})

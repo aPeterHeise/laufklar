@@ -29,7 +29,7 @@ class HealthExporter(private val context:Context) {
         if(!repo.profile.value.healthExport||!available())return
         for(run in repo.runs.value.filter{it.ended!=null&&it.exportedRevision<it.revision&&it.cooldown?.state!=CooldownState.MEASURING&&(it.exportStatus.startsWith("Ausstehend:")||it.exportedRevision>0)}){
             if(!repo.profile.value.healthExport)return
-            if(Live.run.value?.id!=run.id){
+            if(Live.activeRun.snapshot.run?.id!=run.id){
                 try{export(run)}catch(e:CancellationException){throw e}catch(e:Exception){return}
             }
         }
