@@ -1,0 +1,360 @@
+package de.laufklar.app.community
+
+import android.content.Context
+import de.laufklar.app.Vault
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.HttpTimeout
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+import java.util.UUID
+
+internal data class CommunityState(
+    val loading: Boolean = true,
+    val busy: Boolean = false,
+    val account: Account? = null,
+    val friends: List<Friend> = emptyList(),
+    val runs: List<SharedRun> = emptyList(),
+    val incomplete: Boolean = false,
+    val club: ClubView = ClubView(munich),
+    val shares: List<Publication> = emptyList(),
+    val message: String? = null,
+    val inviteHandle: String? = null,
+)
+
+internal enum class ShareTarget(val label: String) { FRIENDS("Freunde"), MUNICH("Läufer München") }
+internal enum class Delivery { SHARING, SHARED, WITHDRAWING }
+
+internal data class Publication(
+    val runId: String,
+    val target: ShareTarget,
+    val state: Delivery,
+    val summary: SharedSummary,
+)
+
+internal class Community(context: Context) {
+    private val vault = Vault(context)
+    private val http = HttpClient(CIO) {
+        followRedirects = false
+        install(HttpTimeout) { requestTimeoutMillis = 12_000 }
+    }
+    private val auth = CommunityAuth(vault, http)
+    private val protocol = CommunityProtocol(http)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val operations = Mutex()
+    private val mutable = MutableStateFlow(CommunityState())
+    val state = mutable.asStateFlow()
+    private var requestedClub = false
+
+    init {
+        perform { auth.account()?.let { restore(it) } }
+    }
+
+    fun beginLogin(handle: String, openBrowser: (String) -> Unit) = perform {
+        val normalized = handle.trim().removePrefix("@")
+        require(normalized.isNotBlank())
+        openBrowser(auth.begin(normalized))
+    }
+
+    fun completeLogin(url: String) = perform {
+        restore(auth.complete(url))
+        refreshAccount()
+    }
+
+    fun logout() = perform {
+        mutable.value = CommunityState(loading = false, busy = true, club = guestClub())
+        requestedClub = false
+        auth.logout()
+    }
+
+    fun openInvite(handle: String?) {
+        if (!handle.isNullOrBlank() && handle.length <= 253) mutable.update { it.copy(inviteHandle = handle) }
+    }
+
+    fun dismissMessage() = mutable.update { it.copy(message = null) }
+
+    fun refresh() = perform { refreshAccount() }
+
+    fun loadClub() = perform {
+        try {
+            val profile = protocol.clubProfile(munich)
+            mutable.update { it.copy(club = profile) }
+        } catch (_: io.github.kikin81.atproto.runtime.XrpcError) {
+            mutable.update { it.copy(club = guestClub().copy(incomplete = true)) }
+        }
+        val account = mutable.value.account
+        if (account != null) refreshClub(account)
+    }
+
+    fun requestClub() = perform {
+        val account = account()
+        val access = protocol.requestJoin(auth.client(), munich)
+        requestedClub = true
+        save(account)
+        mutable.update { it.copy(club = it.club.copy(access = access)) }
+    }
+
+    fun confirmClub() = perform {
+        val account = account()
+        protocol.confirmClub(auth.client(), account, munich)
+        requestedClub = false
+        save(account)
+        refreshClub(account)
+    }
+
+    fun cancelClub() = perform {
+        val account = account()
+        protocol.cancelClub(auth.client(), munich)
+        requestedClub = false
+        save(account)
+        refreshClub(account)
+    }
+
+    fun leaveClub() = perform {
+        val account = account()
+        protocol.leaveClub(auth.client(), account, munich)
+        requestedClub = false
+        mutable.update { it.copy(club = guestClub().copy(access = ClubAccess.VISITOR)) }
+        save(account)
+    }
+
+    fun requestFriend(handle: String) = perform {
+        val owner = account()
+        val friend = protocol.find(handle)
+        require(friend.did != owner.did) { "Das ist dein eigenes Konto." }
+        val old = mutable.value.friends.find { it.account.did == friend.did }
+        if (old?.status == Friendship.OUTGOING || old == null || old.status == Friendship.REMOVED) {
+            val request = old?.takeIf { it.status == Friendship.OUTGOING }
+                ?: Friend(friend, UUID.randomUUID().toString(), Friendship.OUTGOING)
+            updateFriend(owner, request)
+            val client = auth.client()
+            protocol.ensureOwnSpaces(client, owner)
+            protocol.sendFriendEvent(client, owner, request, "request")
+            mutable.update { it.copy(inviteHandle = null, message = "Freundschaftsanfrage gesendet.") }
+        } else {
+            mutable.update { it.copy(message = "Für dieses Konto gibt es bereits eine Anfrage oder Freundschaft.") }
+        }
+    }
+
+    fun acceptFriend(friend: Account) = perform {
+        val owner = account()
+        val request = checkNotNull(mutable.value.friends.find { it.account.did == friend.did && it.status == Friendship.INCOMING })
+        updateFriend(owner, request.copy(status = Friendship.ACCEPTING))
+        completeAcceptance(owner, request)
+    }
+
+    fun removeFriend(friend: Account) = perform {
+        val owner = account()
+        val entry = checkNotNull(mutable.value.friends.find { it.account.did == friend.did })
+        updateFriend(owner, entry.copy(status = Friendship.REMOVING))
+        mutable.update { it.copy(runs = it.runs.filterNot { run -> run.author.did == friend.did }) }
+        completeRemoval(owner, entry)
+    }
+
+    fun share(runId: String, summary: SharedSummary, targets: Set<ShareTarget>) = perform {
+        val owner = account()
+        val client = auth.client()
+        require(ShareTarget.MUNICH !in targets || protocol.clubAccess(client, owner, munich, requestedClub) == ClubAccess.MEMBER) {
+            "Bestätige erst deine Mitgliedschaft in Läufer München."
+        }
+        protocol.ensureOwnSpaces(client, owner)
+        for (target in targets) {
+            val publication = Publication(runId, target, Delivery.SHARING, summary)
+            updatePublication(owner, publication)
+            sendPublication(owner, publication)
+        }
+        mutable.update { it.copy(message = "Laufzusammenfassung geteilt.") }
+    }
+
+    fun withdraw(runId: String, target: ShareTarget) = perform {
+        val owner = account()
+        val existing = checkNotNull(mutable.value.shares.find { it.runId == runId && it.target == target })
+        val publication = existing.copy(state = Delivery.WITHDRAWING)
+        updatePublication(owner, publication)
+        sendPublication(owner, publication)
+        mutable.update { it.copy(message = "Freigabe zurückgezogen.") }
+    }
+
+    fun retry(publication: Publication) = perform { sendPublication(account(), publication) }
+
+    private fun perform(action: suspend () -> Unit) {
+        scope.launch {
+            operations.withLock {
+                mutable.update { it.copy(busy = true, message = null) }
+                try {
+                    action()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    mutable.update { it.copy(message = communityError(e)) }
+                } finally {
+                    mutable.update { it.copy(loading = false, busy = false) }
+                }
+            }
+        }
+    }
+
+    private suspend fun refreshAccount() {
+        val owner = mutable.value.account ?: return
+        val client = auth.client()
+        protocol.ensureOwnSpaces(client, owner)
+        val inbox = protocol.friendEvents(client, owner)
+        for (event in inbox.entries.sortedBy { it.createdAt }) reconcile(owner, event)
+        val friends = mutable.value.friends
+        val runs = protocol.friendRuns(client, owner, friends)
+        mutable.update { it.copy(runs = runs.entries.sortedByDescending(SharedRun::day), incomplete = runs.incomplete || inbox.incomplete) }
+    }
+
+    private suspend fun refreshClub(owner: Account) {
+        val client = auth.client()
+        mutable.update { it.copy(club = it.club.copy(runs = emptyList(), access = ClubAccess.VISITOR)) }
+        val access = protocol.clubAccess(client, owner, munich, requestedClub)
+        mutable.update { it.copy(club = it.club.copy(access = access)) }
+        if (access != ClubAccess.MEMBER) return
+        try {
+            val runs = protocol.clubRuns(client, munich)
+            mutable.update { it.copy(club = it.club.copy(runs = runs.entries.sortedByDescending(SharedRun::day), incomplete = runs.incomplete)) }
+        } catch (e: io.github.kikin81.atproto.runtime.XrpcError) {
+            if (!e.hasError("SpaceNotFound", "AccountNotAuthorized", "RecordNotFound")) throw e
+            mutable.update { it.copy(club = it.club.copy(incomplete = true)) }
+        }
+    }
+
+    private suspend fun reconcile(owner: Account, event: FriendEvent) {
+        val entry = mutable.value.friends.find { it.account.did == event.account.did }
+        if (event.event == "request") {
+            val isNew = entry == null || (entry.status == Friendship.REMOVED && entry.requestId != event.id)
+            val crossed = entry?.status == Friendship.OUTGOING && event.id < entry.requestId
+            if (isNew || crossed) updateFriend(owner, Friend(event.account, event.id, Friendship.INCOMING))
+            return
+        }
+        if (entry == null || entry.requestId != event.id) return
+        val client = auth.client()
+        when {
+            event.event == "accept" && entry.status == Friendship.OUTGOING -> {
+                protocol.grant(client, owner, entry.account)
+                protocol.sendFriendEvent(client, owner, entry, "confirm")
+                updateFriend(owner, entry.copy(status = Friendship.FRIEND))
+            }
+            event.event == "confirm" && entry.status == Friendship.ACCEPTING -> updateFriend(owner, entry.copy(status = Friendship.FRIEND))
+            event.event == "remove" && entry.status != Friendship.REMOVED -> {
+                protocol.revoke(client, owner, entry.account)
+                updateFriend(owner, entry.copy(status = Friendship.REMOVED))
+            }
+        }
+    }
+
+    fun retryFriend(account: Account) = perform {
+        val owner = account()
+        val friend = checkNotNull(mutable.value.friends.find { it.account.did == account.did })
+        when (friend.status) {
+            Friendship.ACCEPTING -> completeAcceptance(owner, friend)
+            Friendship.REMOVING -> completeRemoval(owner, friend)
+            Friendship.OUTGOING -> protocol.sendFriendEvent(auth.client(), owner, friend, "request")
+            else -> Unit
+        }
+    }
+
+    private suspend fun completeAcceptance(owner: Account, request: Friend) {
+        val client = auth.client()
+        protocol.grant(client, owner, request.account)
+        protocol.sendFriendEvent(client, owner, request, "accept")
+        mutable.update { it.copy(message = "Angenommen. Die Gegenfreigabe erscheint beim nächsten Abruf.") }
+    }
+
+    private suspend fun completeRemoval(owner: Account, entry: Friend) {
+        val client = auth.client()
+        protocol.revoke(client, owner, entry.account)
+        protocol.sendFriendEvent(client, owner, entry, "remove")
+        updateFriend(owner, entry.copy(status = Friendship.REMOVED))
+    }
+
+    private suspend fun updateFriend(owner: Account, friend: Friend) {
+        mutable.update { it.copy(friends = it.friends.filterNot { existing -> existing.account.did == friend.account.did } + friend) }
+        save(owner)
+    }
+
+    private suspend fun sendPublication(owner: Account, publication: Publication) {
+        val client = auth.client()
+        val address = when (publication.target) {
+            ShareTarget.FRIENDS -> SpaceAddress(owner.did, SocialSchema.friendRuns)
+            ShareTarget.MUNICH -> SpaceAddress(munich.did, SocialSchema.clubRuns)
+        }
+        val key = stableKey("${owner.did}/${publication.runId}")
+        if (publication.state == Delivery.WITHDRAWING) {
+            protocol.withdraw(client, owner, address, key)
+            mutable.update { it.copy(shares = it.shares.filterNot { stored -> stored.runId == publication.runId && stored.target == publication.target }) }
+            save(owner)
+        } else {
+            if (publication.target == ShareTarget.MUNICH) {
+                require(protocol.clubAccess(client, owner, munich, requestedClub) == ClubAccess.MEMBER)
+            }
+            protocol.share(client, owner, address, key, publication.summary)
+            updatePublication(owner, publication.copy(state = Delivery.SHARED))
+        }
+    }
+
+    private suspend fun updatePublication(owner: Account, publication: Publication) {
+        mutable.update {
+            it.copy(shares = it.shares.filterNot { p -> p.runId == publication.runId && p.target == publication.target } + publication)
+        }
+        save(owner)
+    }
+
+    private fun account() = checkNotNull(mutable.value.account) { "Bitte zuerst anmelden." }
+    private fun guestClub() = mutable.value.club.copy(access = ClubAccess.SIGN_IN, runs = emptyList())
+    private fun stateKey(account: Account) = "community-${stableKey(account.did)}"
+
+    private suspend fun restore(account: Account) {
+        val saved = withContext(Dispatchers.IO) { vault.read(stateKey(account)) } ?: JSONObject()
+        requestedClub = saved.optBoolean("requestedClub")
+        val friends = saved.optJSONArray("friends").objects().map {
+            Friend(Account(it.getString("did"), it.getString("handle")), it.getString("requestId"), Friendship.valueOf(it.getString("status")))
+        }
+        val publications = saved.optJSONArray("shares").objects().map {
+            Publication(it.getString("runId"), ShareTarget.valueOf(it.getString("target")), Delivery.valueOf(it.getString("state")),
+                SharedSummary(LocalDate.parse(it.getString("day")), it.getInt("meters"), it.getLong("seconds"),
+                    de.laufklar.app.RunMode.valueOf(it.getString("mode"))))
+        }
+        mutable.update { it.copy(account = account, friends = friends, runs = emptyList(), club = guestClub(), shares = publications) }
+    }
+
+    private suspend fun save(account: Account) {
+        val current = mutable.value
+        val friends = current.friends.map {
+            JSONObject().put("did", it.account.did).put("handle", it.account.handle).put("requestId", it.requestId).put("status", it.status.name)
+        }
+        val shares = current.shares.map {
+            JSONObject().put("runId", it.runId).put("target", it.target.name).put("state", it.state.name)
+                .put("day", it.summary.day.toString()).put("meters", it.summary.meters)
+                .put("seconds", it.summary.activeSeconds).put("mode", it.summary.mode.name)
+        }
+        val json = JSONObject().put("friends", JSONArray(friends)).put("shares", JSONArray(shares)).put("requestedClub", requestedClub)
+        withContext(Dispatchers.IO) { vault.write(stateKey(account), json) }
+    }
+}
+
+private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else List(length()) { getJSONObject(it) }
+
+private fun communityError(error: Exception): String = when {
+    error.hasError("SpaceNotFound") -> "Der Space ist noch nicht verfügbar oder du hast keinen Zugriff. Bitte aktualisieren."
+    error.hasError("JoinClosed") -> "Für diesen Club brauchst du eine Einladung."
+    error.hasError("InvalidToken", "ExpiredToken", "AuthRequired") -> "Die Anmeldung ist abgelaufen. Bitte erneut anmelden."
+    error.hasError("InvalidRequest", "LexiconNotFound", "InvalidScope") -> "Der Kontoserver unterstützt diese Community-Aktion noch nicht. Bitte später erneut versuchen."
+    error is IllegalArgumentException -> error.message?.takeIf { it in setOf(
+        "Gib einen vollständigen AT-Protocol-Handle ein.", "Das ist dein eigenes Konto.", "Bestätige erst deine Mitgliedschaft in Läufer München.",
+    ) } ?: "Überprüfe deine Eingabe und versuche es erneut."
+    else -> "Die Community-Anfrage konnte nicht abgeschlossen werden. Bitte erneut versuchen."
+}

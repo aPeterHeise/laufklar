@@ -43,6 +43,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.laufklar.app.community.CommunityScreen
+import de.laufklar.app.community.ShareRunCard
+import de.laufklar.app.community.SocialSchema
 import kotlinx.coroutines.*
 import java.time.*
 import java.time.format.DateTimeFormatter
@@ -58,15 +61,35 @@ val Peach=Color(0xFFFFB18B)
 val ZoneColors=listOf(Color(0xFF6C786E),Color(0xFF82BAE1),Lime,Color(0xFFF7D676),Peach,Color(0xFFEB7D80))
 
 class MainActivity:ComponentActivity(){
+    private var communityIntent by mutableIntStateOf(0)
     override fun onStart(){super.onStart();Live.sensorOwnership.visible(true,this)}
     override fun onStop(){Live.sensorOwnership.visible(false,this);if(!Live.sensorOwnership.hasVisiblePreview)Live.sensor.stopScan();super.onStop()}
     override fun onDestroy(){Live.sensorOwnership.preview(false,this);Live.sensorOwnership.visible(false,this);super.onDestroy()}
     override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);enableEdgeToEdge(statusBarStyle=SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),navigationBarStyle=SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         val privacy=intent.action=="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"||intent.action==Intent.ACTION_VIEW_PERMISSION_USAGE
-        setContent{MaterialTheme(colorScheme=darkColorScheme(primary=Lime,onPrimary=Ink,background=Ink,surface=Panel,onSurface=Cream,onBackground=Cream,secondary=Peach,secondaryContainer=Color(0xFF33412A),onSecondaryContainer=Lime,primaryContainer=Color(0xFF33412A),onPrimaryContainer=Lime,outline=Muted.copy(alpha=.4f))){Laufklar(privacy)}}
+        if (savedInstanceState == null) handleCommunityIntent(intent)
+        setContent{MaterialTheme(colorScheme=darkColorScheme(primary=Lime,onPrimary=Ink,background=Ink,surface=Panel,onSurface=Cream,onBackground=Cream,secondary=Peach,secondaryContainer=Color(0xFF33412A),onSecondaryContainer=Lime,primaryContainer=Color(0xFF33412A),onPrimaryContainer=Lime,outline=Muted.copy(alpha=.4f))){Laufklar(privacy, communityIntent)}}
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleCommunityIntent(intent)
+    }
+
+    private fun handleCommunityIntent(intent: Intent) {
+        if (intent.action != Intent.ACTION_VIEW) return
+        val url = intent.data ?: return
+        if (url.toString().substringBefore('?') == SocialSchema.redirect) {
+            community().completeLogin(url.toString())
+            communityIntent++
+        } else if (url.scheme == "https" && url.host == "laufklar.apps.pheise.de" && url.path == "/einladung") {
+            community().openInvite(url.getQueryParameter("handle"))
+            communityIntent++
+        }
     }
 }
-@Composable fun Laufklar(initialPrivacy:Boolean){
+@Composable fun Laufklar(initialPrivacy:Boolean, communityIntent: Int = 0){
     val context=LocalContext.current;val repo=remember{context.repo()};val scope=rememberCoroutineScope()
     val profile by repo.profile.collectAsStateWithLifecycle();val runs by repo.runs.collectAsStateWithLifecycle();val ready by repo.ready.collectAsStateWithLifecycle();val storageError by repo.error.collectAsStateWithLifecycle()
     val active by Live.run.collectAsStateWithLifecycle()
@@ -74,6 +97,13 @@ class MainActivity:ComponentActivity(){
     var privacy by rememberSaveable{mutableStateOf(initialPrivacy)};var sensorDialog by remember{mutableStateOf(false)}
     var notice by remember{mutableStateOf<String?>(null)};var requested by remember{mutableStateOf<(() -> Unit)?>(null)}
     var previousActive by remember{mutableStateOf<String?>(null)}
+    LaunchedEffect(communityIntent) {
+        if (communityIntent > 0) {
+            detailId = null
+            privacy = false
+            tab = 4
+        }
+    }
     LaunchedEffect(ready,profile.sensorAddress,profile.sensorName){if(ready){
         Live.sensor.rememberDevice(profile.sensorAddress,profile.sensorName)
         Live.sensorOwnership.device(profile.sensorAddress)
@@ -113,17 +143,18 @@ class MainActivity:ComponentActivity(){
         }
     }
     Scaffold(containerColor=Ink,bottomBar={if(active==null&&detailId==null&&!privacy)NavigationBar(containerColor=Ink,tonalElevation=0.dp){
-        listOf("Laufen" to Icons.Outlined.DirectionsRun,"Verlauf" to Icons.Outlined.Route,"Entwicklung" to Icons.Outlined.Insights,"Profil" to Icons.Outlined.Tune).forEachIndexed{i,(label,icon)->NavigationBarItem(selected=tab==i,onClick={tab=i},icon={Icon(icon,label)},label={Text(label,fontSize=11.sp)},colors=NavigationBarItemDefaults.colors(indicatorColor=Lime,selectedIconColor=Ink,selectedTextColor=Lime,unselectedIconColor=Muted,unselectedTextColor=Muted))}
+        listOf("Laufen" to Icons.Outlined.DirectionsRun,"Verlauf" to Icons.Outlined.Route,"Entwicklung" to Icons.Outlined.Insights,"Profil" to Icons.Outlined.Tune,"Community" to Icons.Outlined.Group).forEachIndexed{i,(label,icon)->NavigationBarItem(selected=tab==i,onClick={tab=i},icon={Icon(icon,label)},label={Text(label,fontSize=11.sp)},colors=NavigationBarItemDefaults.colors(indicatorColor=Lime,selectedIconColor=Ink,selectedTextColor=Lime,unselectedIconColor=Muted,unselectedTextColor=Muted))}
     }}){padding->
         Box(Modifier.fillMaxSize().padding(padding)){
             when{
                 !ready->Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
                 privacy->PrivacyScreen{privacy=false}
                 active!=null->ActiveScreen(active!!,profile,onConnect=::connectSensor)
-                detailId!=null->{val r=runs.find{it.id==detailId};if(r==null)LaunchedEffect(detailId){detailId=null}else DetailScreen(r,profile,onBack={detailId=null},onNotice={notice=it})}
+                detailId!=null->{val r=runs.find{it.id==detailId};if(r==null)LaunchedEffect(detailId){detailId=null}else DetailScreen(r,profile,onBack={detailId=null},onNotice={notice=it},onCommunity={detailId=null;tab=4})}
                 tab==0->Home(profile,runs,onStart={m,w,r->start(m,w,r)},onConnect=::connectSensor,onProfile={tab=3},onTempoStart={m,w,r,min,path,token->start(m,w,r,min,path,token)},onBeltStart={w,r,intent,min,token->start(RunMode.TREADMILL,w,r,min,false,token,intent)})
                 tab==1->History(runs){detailId=it.id}
                 tab==2->ProgressScreen(runs,profile)
+                tab==4->CommunityScreen(context.community())
                 else->ProfileScreen(profile,onSave={p->scope.launch{runCatching{repo.setProfile(p)}.onSuccess{notice="Profil gespeichert"}.onFailure{notice="Profil konnte nicht gespeichert werden"}}},onConnect=::connectSensor,onHealth=::healthConnect,onPrivacy={privacy=true})
             }
             storageError?.let{Text(it,color=Peach,modifier=Modifier.align(Alignment.BottomCenter).background(Ink).padding(16.dp))}
@@ -515,7 +546,7 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
     }
 }
 @Composable fun History(runs:List<Run>,onOpen:(Run)->Unit){Page{
-    Heading("Deine Läufe.","Alles bleibt auf deinem Telefon.")
+    Heading("Deine Läufe.","Aufzeichnungen bleiben auf deinem Telefon.")
     if(runs.isEmpty())EmptyState(Icons.Outlined.Route,"Hier beginnt deine Geschichte","Nach deinem ersten Lauf findest du hier Strecke, Puls, Karte und deine Notizen.")
     else runs.groupBy{localDate(it.started).with(java.time.DayOfWeek.MONDAY)}.forEach{(week,items)->
         Eyebrow("Woche ab ${week.format(DateTimeFormatter.ofPattern("dd.MM."))} · ${Metrics.km(items.sumOf{it.distance})} km")
@@ -531,7 +562,7 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
 @Composable fun EmptyState(icon:ImageVector,title:String,body:String){CardBlock{Icon(icon,null,tint=Lime,modifier=Modifier.size(36.dp));Text(title,fontSize=22.sp,fontWeight=FontWeight.SemiBold);Text(body,color=Muted,lineHeight=23.sp)}}
 @Composable fun Field(label:String,value:String,onChange:(String)->Unit,numeric:Boolean=true){OutlinedTextField(value,onChange,label={Text(label)},modifier=Modifier.fillMaxWidth(),singleLine=true,shape=RoundedCornerShape(14.dp),keyboardOptions=KeyboardOptions(keyboardType=if(numeric)KeyboardType.Decimal else KeyboardType.Text))}
 
-@Composable fun DetailScreen(run:Run,profile:Profile,onBack:()->Unit,onNotice:(String)->Unit){
+@Composable fun DetailScreen(run:Run,profile:Profile,onBack:()->Unit,onNotice:(String)->Unit,onCommunity:(()->Unit)?=null){
     val context=LocalContext.current;val scope=rememberCoroutineScope();val repo=context.repo()
     var edit by remember{mutableStateOf(false)};var remove by remember{mutableStateOf(false)};var busy by remember{mutableStateOf(false)}
     var km by remember(run.id){mutableStateOf(if(run.distance>0)"%.2f".format(Locale.GERMANY,run.distance/1000)else "")}
@@ -578,6 +609,7 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
             }
         }
         run.summary?.let { summary -> RunSummaryCard(run, summary, profile) }
+        if (onCommunity != null) ShareRunCard(run, context.community(), onCommunity)
         CardBlock{
             Eyebrow("Laufdetails")
             if(run.note.isNotBlank())Text(run.note,color=Muted)
@@ -621,7 +653,7 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
             }
         }
     }){Text("Speichern")}},dismissButton={TextButton(onClick={edit=false}){Text("Abbrechen")}})
-    if(remove)AlertDialog(onDismissRequest={remove=false},title={Text("Lauf lokal löschen?")},text={Text("Die lokale Aufzeichnung wird entfernt. Bereits in Health Connect geteilte Daten und exportierte Dateien bleiben dort erhalten; du kannst sie in Health Connect beziehungsweise im Dateimanager löschen.")},confirmButton={TextButton(onClick={scope.launch{repo.delete(run);remove=false;onBack()}}){Text("Lokal löschen",color=Peach)}},dismissButton={TextButton(onClick={remove=false}){Text("Behalten")}})
+    if(remove)AlertDialog(onDismissRequest={remove=false},title={Text("Lauf lokal löschen?")},text={Text("Die lokale Aufzeichnung wird entfernt. Community-Freigaben kannst du unter Community → Meine Freigaben zurückziehen. Health-Connect-Einträge und exportierte Dateien verwaltest du in den jeweiligen Apps.")},confirmButton={TextButton(onClick={scope.launch{repo.delete(run);remove=false;onBack()}}){Text("Lokal löschen",color=Peach)}},dismissButton={TextButton(onClick={remove=false}){Text("Behalten")}})
 }
 fun gpx(run:Run):String=buildString{
     append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx version=\"1.1\" creator=\"Laufklar\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><name>Laufklar</name>")

@@ -13,8 +13,8 @@ android {
         applicationId = "de.laufklar.app"
         minSdk = 34
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.1.13"
+        versionCode = 16
+        versionName = "0.1.15"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }
@@ -44,6 +44,10 @@ dependencies {
     implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("org.osmdroid:osmdroid-android:6.1.20")
+    implementation("io.github.kikin81.atproto:oauth:10.6.1")
+    implementation("io.github.kikin81.atproto:runtime:10.6.1")
+    implementation("io.ktor:ktor-client-cio:3.6.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

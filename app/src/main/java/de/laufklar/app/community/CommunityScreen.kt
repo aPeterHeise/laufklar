@@ -1,0 +1,311 @@
+package de.laufklar.app.community
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.laufklar.app.CardBlock
+import de.laufklar.app.Heading
+import de.laufklar.app.Lime
+import de.laufklar.app.Metrics
+import de.laufklar.app.Muted
+import de.laufklar.app.Page
+import de.laufklar.app.Peach
+import de.laufklar.app.Run
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@Composable
+internal fun CommunityScreen(community: Community) {
+    val state by community.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var discover by rememberSaveable { mutableStateOf(false) }
+    var handle by rememberSaveable { mutableStateOf("") }
+    var newFriend by rememberSaveable { mutableStateOf("") }
+
+    LaunchedEffect(discover, state.account?.did) {
+        if (discover) community.loadClub() else if (state.account != null) community.refresh()
+    }
+    LaunchedEffect(state.inviteHandle) {
+        state.inviteHandle?.let { newFriend = it; discover = false }
+    }
+
+    Page {
+        Heading("Community")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !discover, onClick = { discover = false }, label = { Text("Freunde") })
+            FilterChip(selected = discover, onClick = { discover = true }, label = { Text("Entdecken") })
+        }
+
+        if (discover) {
+            ClubCard(state.club, state.busy, community)
+        }
+        if (state.loading) {
+            CircularProgressIndicator()
+        } else if (state.account == null) {
+            CardBlock {
+                Text("Mit deinem AT-Protocol-Konto anmelden", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(
+                    value = handle, onValueChange = { handle = it }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Handle") },
+                    placeholder = { Text("name.eurosky.social") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                )
+                Text("Du kannst auch einen Bluesky-Handle oder ein anderes kompatibles Konto verwenden.", color = Muted)
+                Button(enabled = handle.isNotBlank() && !state.busy, onClick = {
+                    community.beginLogin(handle) { context.openCommunityUrl(it) }
+                }) { Text("Anmelden") }
+                TextButton(onClick = { context.openCommunityUrl(SocialSchema.signup) }) { Text("Eurosky-Konto erstellen") }
+            }
+        } else if (!discover) {
+            val owner = checkNotNull(state.account)
+            CardBlock {
+                Text("Freund hinzufügen", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(newFriend, { newFriend = it }, label = { Text("AT-Protocol-Handle") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = newFriend.isNotBlank() && !state.busy, onClick = {
+                        community.requestFriend(newFriend)
+                    }) { Text("Anfragen") }
+                    TextButton(onClick = { context.shareInvite(owner.handle) }) { Text("Einladungslink") }
+                }
+                Text("Bestätigte Freunde können die Läufe lesen, die du mit Freunden teilst.", color = Muted)
+            }
+            OutlinedButton(enabled = !state.busy, onClick = community::refresh) { Text("Aktualisieren") }
+            FriendsList(state, community)
+            RankedRuns(state.runs, state.incomplete)
+            if (state.shares.isNotEmpty()) {
+                CardBlock {
+                    Text("Meine Freigaben", style = MaterialTheme.typography.titleMedium)
+                    state.shares.sortedByDescending { it.summary.day }.forEach { publication ->
+                        PublicationRow(publication, state.busy, community)
+                    }
+                }
+            }
+        }
+        if (state.account != null) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(state.account!!.handle, color = Muted, modifier = Modifier.weight(1f))
+                TextButton(enabled = !state.busy, onClick = community::logout) { Text("Abmelden") }
+            }
+        }
+        if (state.busy) Text("Wird geladen …", color = Muted)
+        state.message?.let { Text(it, color = Peach) }
+    }
+}
+
+@Composable
+private fun FriendsList(state: CommunityState, community: Community) {
+    val active = state.friends.filter { it.status != Friendship.REMOVED }
+    var remove by rememberSaveable { mutableStateOf<String?>(null) }
+    if (active.isEmpty()) return
+    CardBlock {
+        Text("Deine Freunde", style = MaterialTheme.typography.titleMedium)
+        active.forEach { friend ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(friend.account.handle)
+                Text(
+                    when (friend.status) {
+                        Friendship.INCOMING -> "Möchte sich mit dir verbinden"
+                        Friendship.OUTGOING -> "Anfrage ausstehend"
+                        Friendship.FRIEND -> "Befreundet"
+                        Friendship.ACCEPTING -> "Wartet auf Gegenfreigabe"
+                        Friendship.REMOVING -> "Freigabe wird entzogen"
+                        Friendship.REMOVED -> ""
+                    }, color = Muted
+                )
+                Row {
+                    if (friend.status == Friendship.INCOMING) {
+                        TextButton(enabled = !state.busy, onClick = { community.acceptFriend(friend.account) }) { Text("Annehmen") }
+                    }
+                    if (friend.status in setOf(Friendship.ACCEPTING, Friendship.OUTGOING, Friendship.REMOVING)) {
+                        TextButton(enabled = !state.busy, onClick = { community.retryFriend(friend.account) }) { Text("Erneut senden") }
+                    }
+                    if (friend.status != Friendship.REMOVING) {
+                        TextButton(enabled = !state.busy, onClick = { remove = friend.account.did }) {
+                            Text(if (friend.status == Friendship.FRIEND) "Entfernen" else "Abbrechen")
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
+        }
+    }
+    active.find { it.account.did == remove }?.let { friend ->
+        AlertDialog(onDismissRequest = { remove = null }, title = { Text("Verbindung beenden?") },
+            text = { Text("Laufklar zieht deine Lesefreigabe für ${friend.account.handle} zurück.") },
+            confirmButton = { TextButton(onClick = { remove = null; community.removeFriend(friend.account) }) { Text("Bestätigen") } },
+            dismissButton = { TextButton(onClick = { remove = null }) { Text("Zurück") } })
+    }
+}
+
+@Composable
+private fun ClubCard(club: ClubView, busy: Boolean, community: Community) {
+    var leave by rememberSaveable { mutableStateOf(false) }
+    CardBlock {
+        Text(club.name, style = MaterialTheme.typography.headlineSmall)
+        Text(club.description, color = Muted)
+        when (club.access) {
+            ClubAccess.SIGN_IN -> Text("Melde dich an, um den Beitritt anzufragen.", color = Muted)
+            ClubAccess.VISITOR -> {
+                if (club.inviteOnly) Text("Dieser Club nimmt Mitglieder per Einladung auf.", color = Muted)
+                else Button(enabled = !busy, onClick = community::requestClub) { Text("Beitritt anfragen") }
+            }
+            ClubAccess.PENDING -> {
+                Text("Deine Beitrittsanfrage wartet auf Freigabe.", color = Muted)
+                TextButton(enabled = !busy, onClick = community::cancelClub) { Text("Anfrage zurückziehen") }
+            }
+            ClubAccess.CONFIRM -> Button(enabled = !busy, onClick = community::confirmClub) { Text("Mitgliedschaft bestätigen") }
+            ClubAccess.MEMBER -> {
+                Text("Mitglied", color = Lime)
+                TextButton(enabled = !busy, onClick = { leave = true }) { Text("Club verlassen") }
+            }
+        }
+        if (club.access != ClubAccess.SIGN_IN) {
+            OutlinedButton(enabled = !busy, onClick = community::loadClub) { Text("Aktualisieren") }
+        }
+    }
+    if (club.access == ClubAccess.MEMBER) RankedRuns(club.runs, club.incomplete)
+    if (leave) AlertDialog(
+        onDismissRequest = { leave = false }, title = { Text("Club verlassen?") },
+        text = { Text("Danach brauchst du einen neuen Beitritt, um die Rangliste und Clubbeiträge zu sehen.") },
+        confirmButton = { TextButton(onClick = { leave = false; community.leaveClub() }) { Text("Verlassen") } },
+        dismissButton = { TextButton(onClick = { leave = false }) { Text("Bleiben") } }
+    )
+}
+
+@Composable
+private fun RankedRuns(runs: List<SharedRun>, incomplete: Boolean) {
+    var weekOffset by rememberSaveable { mutableIntStateOf(0) }
+    val start = weekOf(LocalDate.now(communityZone)).minusWeeks(weekOffset.toLong())
+    val end = start.plusDays(6)
+    val formatter = DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.GERMANY)
+    val ranking = rankWeek(runs, start)
+    CardBlock {
+        Text("Wochenrangliste", style = MaterialTheme.typography.titleMedium)
+        Text("${start.format(formatter)} – ${end.format(formatter)}", color = Muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { weekOffset++ }) { Text("Frühere Woche") }
+            TextButton(enabled = weekOffset > 0, onClick = { weekOffset-- }) { Text("Später") }
+        }
+        if (incomplete) Text("Der aktuelle Stand ist unvollständig.", color = Peach)
+        if (ranking.isEmpty()) Text("In dieser Woche sind keine geteilten Läufe sichtbar.", color = Muted)
+        ranking.forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${row.rank}.", color = Lime)
+                Text(row.author.handle, Modifier.weight(1f))
+                Text("${Metrics.km(row.meters.toDouble())} km")
+            }
+        }
+    }
+    CardBlock {
+        Text("Geteilte Läufe", style = MaterialTheme.typography.titleMedium)
+        val weekly = runs.filter { weekOf(it.day) == start }
+        if (weekly.isEmpty()) Text("Für diese Woche gibt es noch keine Beiträge.", color = Muted)
+        weekly.forEach {
+            Column {
+                Text(it.author.handle)
+                Text("${it.day.format(formatter)} · ${it.mode.label} · ${Metrics.km(it.meters.toDouble())} km · ${Metrics.duration(it.activeSeconds.toDouble())}",
+                    color = Muted)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ShareRunCard(run: Run, community: Community, openCommunity: () -> Unit) {
+    val state by community.state.collectAsStateWithLifecycle()
+    val summary = SharedSummary.from(run) ?: return
+    val existing = state.shares.filter { it.runId == run.id }
+    var show by rememberSaveable(run.id) { mutableStateOf(false) }
+    var friends by rememberSaveable(run.id) { mutableStateOf(true) }
+    var club by rememberSaveable(run.id) { mutableStateOf(false) }
+    CardBlock {
+        Text("Mit der Community teilen", style = MaterialTheme.typography.titleMedium)
+        if (state.account == null) {
+            OutlinedButton(onClick = openCommunity) { Text("Community öffnen") }
+        } else {
+            OutlinedButton(enabled = !state.busy, onClick = { show = true }) {
+                Text(if (existing.isEmpty()) "Zusammenfassung teilen" else "Freigaben aktualisieren")
+            }
+            existing.forEach { PublicationRow(it, state.busy, community) }
+            state.message?.let { Text(it, color = Peach) }
+        }
+    }
+    if (show) {
+        AlertDialog(
+            onDismissRequest = { show = false },
+            title = { Text("Lauf teilen") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${summary.day.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))} · ${summary.mode.label} · ${Metrics.km(summary.meters.toDouble())} km · ${Metrics.duration(summary.activeSeconds.toDouble())} aktive Zeit")
+                    FilterChip(friends, { friends = !friends }, label = { Text("Bestätigte Freunde") })
+                    FilterChip(club, { club = !club }, label = { Text("Mitglieder von Läufer München") })
+                }
+            },
+            confirmButton = {
+                Button(enabled = !state.busy && (friends || club), onClick = {
+                    val targets = buildSet {
+                        if (friends) add(ShareTarget.FRIENDS)
+                        if (club) add(ShareTarget.MUNICH)
+                    }
+                    show = false
+                    community.share(run.id, summary, targets)
+                }) { Text("Teilen") }
+            },
+            dismissButton = { TextButton(onClick = { show = false }) { Text("Abbrechen") } },
+        )
+    }
+}
+
+@Composable
+private fun PublicationRow(publication: Publication, busy: Boolean, community: Community) {
+    Text("${publication.target.label} · ${publication.summary.day} · ${Metrics.km(publication.summary.meters.toDouble())} km")
+    when (publication.state) {
+        Delivery.SHARED -> TextButton(enabled = !busy, onClick = {
+            community.withdraw(publication.runId, publication.target)
+        }) { Text("Freigabe zurückziehen") }
+        Delivery.SHARING, Delivery.WITHDRAWING -> {
+            Text(if (publication.state == Delivery.SHARING) "Teilen ausstehend" else "Rücknahme ausstehend", color = Peach)
+            TextButton(enabled = !busy, onClick = { community.retry(publication) }) { Text("Erneut versuchen") }
+        }
+    }
+}
+
+private fun Context.openCommunityUrl(url: String) {
+    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+}
+
+private fun Context.shareInvite(handle: String) {
+    val url = Uri.parse("${SocialSchema.site}/einladung").buildUpon().appendQueryParameter("handle", handle).build().toString()
+    val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+    startActivity(Intent.createChooser(intent, "Laufklar-Einladung teilen"))
+}

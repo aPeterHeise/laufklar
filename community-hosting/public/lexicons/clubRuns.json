@@ -1,0 +1,15 @@
+{
+  "lexicon": 1,
+  "id": "de.pheise.apps.laufklar.clubRuns",
+  "defs": {
+    "main": {
+      "type": "space",
+      "key": "literal:self",
+      "description": "Run summaries shared with members of an Atmosphere running group.",
+      "collections": [
+        "de.pheise.apps.laufklar.activity",
+        "com.atproto.label.record"
+      ]
+    }
+  }
+}

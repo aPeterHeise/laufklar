@@ -1,0 +1,14 @@
+{
+  "lexicon": 1,
+  "id": "de.pheise.apps.laufklar.friendRuns",
+  "defs": {
+    "main": {
+      "type": "space",
+      "key": "literal:self",
+      "description": "Run summaries shared with confirmed friends.",
+      "collections": [
+        "de.pheise.apps.laufklar.activity"
+      ]
+    }
+  }
+}

@@ -1,10 +1,10 @@
 # Laufklar
 
-Native Android-App für Outdoor-Läufe und Laufband, mit direktem Bluetooth-Live-Puls vom Google Fitbit Air, deutschem Audio-Coaching und einem dauerhaften persönlichen Laufziel. Standardprofil: 38 Jahre, männlich, 83 kg, bisher etwa 5:45 min/km; Ziel 10 km in 50 Minuten. Kein Benutzerkonto und kein Backend.
+Laufklar ist eine native Android-App für Outdoor-Läufe und Laufband mit Bluetooth-Live-Puls, deutschem Audio-Coaching und einem persönlichen Laufziel. Aufzeichnung und Verlauf funktionieren ohne Konto. In der optionalen Community kannst du ausgewählte Läufe mit Freunden und Laufclubs teilen. [Laufklar-Website](https://laufklar.apps.pheise.de/)
 
 ## Installieren
 
-Die veröffentlichte APK mit SHA-256-Prüfsumme findest du im [GitHub-Release v0.1.13](https://github.com/aPeterHeise/laufklar/releases/tag/v0.1.13). Eingeladene Tester können das Update auch über [Firebase App Distribution](https://appdistribution.firebase.google.com/) installieren. Laufklar benötigt Android 14 oder neuer. Installiere Updates über die bestehende App, damit der lokale Verlauf erhalten bleibt.
+Laufklar benötigt Android 14 oder neuer. Öffentliche Vorschau-APKs mit SHA-256-Prüfsumme findest du unter [GitHub Releases](https://github.com/aPeterHeise/laufklar/releases). Die Community kommt mit der Testversion **0.1.15** über [Firebase App Distribution](https://appdistribution.firebase.google.com/) zu eingeladenen Testern. Installiere Updates über die bestehende App, damit der lokale Verlauf erhalten bleibt.
 
 1. In **Google Health → Verbindungen → Fitbit Air → Herzfrequenz teilen → Starten** die Übertragung aktivieren.
 2. In Laufklar **Pulssensor verbinden**, Bluetooth-Freigaben erteilen, das Air auswählen und gegebenenfalls die Android-Pairingabfrage bestätigen. Warten, bis Live-Puls erscheint.
@@ -17,6 +17,13 @@ Ein **grüner Punkt vor dem Puls** zeigt an, dass die Verbindung steht und ein h
 Nach dem Lauf bleibt der Bluetooth-Client für eine mögliche 60-Sekunden-Cooldown-Messung aktiv und wird danach freigegeben. Beim Verlassen der App ohne Aufzeichnung oder Cooldown wird er ebenfalls freigegeben. Während einer laufenden oder pausierten Aufzeichnung bleibt die Verbindung auch bei ausgeschaltetem Bildschirm bestehen. Beim erneuten Öffnen der Laufstartseite wird wieder verbunden. Die Herzfrequenz-Freigabe am Fitbit bzw. in Google Health muss weiterhin aktiv sein.
 
 Firebase App Distribution wird [manuell mit einem Release-Befehl](docs/RELEASING.md) bedient und nur auf ausdrückliche Anweisung aktualisiert. GitHub-Releases lösen keinen automatischen Firebase-Upload aus.
+
+## Freunde und Laufclubs
+
+1. Öffne **Community** und melde dich mit deinem AT-Protocol-Handle an. Eurosky, Bluesky und andere Anbieter mit Spaces-Unterstützung verwenden denselben Login. Über **Eurosky-Konto erstellen** kannst du ein neues Konto anlegen.
+2. Unter **Freunde** fragst du eine Freundschaft per Handle an. Nach der Bestätigung kannst du die geteilten Läufe deiner Freunde im Feed und in deiner persönlichen Wochenrangliste sehen. Die Rangliste zählt geteilte Kilometer von Montag bis Sonntag.
+3. Unter **Entdecken** findest du „Läufer München“ und kannst den Beitritt in Laufklar anfragen. Das Clubprofil ist öffentlich. Clubfeed und Clubrangliste sind für bestätigte Mitglieder sichtbar.
+4. Öffne einen gespeicherten Lauf und wähle **Mit der Community teilen**. Die Vorschau zeigt Datum, Distanz, aktive Laufzeit, Laufart und Empfänger. Unter **Meine Freigaben** kannst du einen Beitrag auch nach lokalem Löschen des Laufs zurückziehen.
 
 ## Ein dauerhaftes Ziel
 
@@ -89,9 +96,11 @@ Nach „Lauf speichern“ wird der Lauf sofort lokal gesichert. Bei frischem Pul
 
 ## Daten und Health Connect
 
-Profil und Laufdateien werden mit AES-GCM und einem gerätegebundenen Android-Keystore-Schlüssel im privaten App-Speicher gespeichert. Android-Cloud-Backup und Gerätetransfer sind ausgeschlossen. Es gibt keine Analytik, Werbung oder Laufklar-Cloud.
+Profil und Laufdateien werden mit AES-GCM und einem gerätegebundenen Android-Keystore-Schlüssel im privaten App-Speicher gespeichert. Android-Cloud-Backup und Gerätetransfer sind ausgeschlossen. Es gibt keine Analytik und keine Werbung.
 
-Internet wird ausschließlich für optionale OpenStreetMap-Karten verwendet. Der Kartenanbieter sieht IP-Adresse und angefragte Kacheln; keine Pulswerte oder Laufdateien werden hochgeladen. Karten können im Profil abgeschaltet werden. Die Karte verwendet einen identifizierenden User-Agent, sichtbare Attribution und lokalen Kachelcache; kein Massen-Vorladen.
+Die optionale OpenStreetMap-Karte verwendet Internet. Der Kartenanbieter sieht IP-Adresse und angefragte Kacheln; keine Pulswerte oder Laufdateien werden hochgeladen. Karten können im Profil abgeschaltet werden. Die Karte verwendet einen identifizierenden User-Agent, sichtbare Attribution und lokalen Kachelcache; kein Massen-Vorladen.
+
+Geteilte Zusammenfassungen liegen beim Anbieter des jeweiligen AT-Protocol-Kontos. Freunde erhalten Zugriff über einen privaten Space des Läufers. Der Gruppenhost von „Läufer München“ verwaltet das Clubprofil, Mitgliedschaften und Zugriffsrechte. Laufklar ruft die freigegebenen Beiträge direkt von den Datenservern ab und berechnet die Ranglisten auf dem Telefon. Spaces regeln den Zugriff. Freigegebene Empfänger können Kopien behalten. Die vollständige Aufzeichnung mit GPS, Puls, exakter Startzeit, Coaching und Notizen bleibt im lokalen Laufklar-Speicher. [AT-Protocol-Spaces](https://atproto.com/guides/spaces)
 
 Health Connect erhält nach einmaliger Freigabe automatisch Trainingssitzung, Distanz, Herzfrequenz und Geschwindigkeit, optional die Route. Die Automatik lässt sich im Profil abschalten. Nach einem Cooldown werden dessen zusätzliche Pulswerte separat und sein Ergebnis in der Trainingsnotiz übergeben; die Laufdauer bleibt unverändert. Stabile Client-IDs und Versionen erlauben erneutes Teilen und Korrekturen ohne doppelte Einträge. Laufbanddistanz und eingegebene Geschwindigkeiten werden als manuelle Daten markiert. Fehlgeschlagene automatische Exporte bleiben mit Status sichtbar, werden beim nächsten Öffnen erneut versucht und können auch in der Detailansicht wiederholt werden. Die App fordert keine Leserechte für fremde Gesundheitsdaten an.
 

@@ -1,0 +1,44 @@
+{
+  "lexicon": 1,
+  "id": "de.pheise.apps.laufklar.friendEvent",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "An event sent to one Laufklar friendship inbox.",
+      "record": {
+        "type": "object",
+        "required": [
+          "requestId",
+          "event",
+          "recipient",
+          "createdAt"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "event": {
+            "type": "string",
+            "enum": [
+              "request",
+              "accept",
+              "confirm",
+              "remove"
+            ]
+          },
+          "recipient": {
+            "type": "string",
+            "format": "did"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

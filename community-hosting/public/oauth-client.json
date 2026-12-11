@@ -1,0 +1,20 @@
+{
+  "client_id": "https://laufklar.apps.pheise.de/oauth-client.json",
+  "client_name": "Laufklar",
+  "client_uri": "https://laufklar.apps.pheise.de/",
+  "policy_uri": "https://laufklar.apps.pheise.de/#datenschutz",
+  "application_type": "native",
+  "redirect_uris": [
+    "de.pheise.apps.laufklar:/oauth"
+  ],
+  "grant_types": [
+    "authorization_code",
+    "refresh_token"
+  ],
+  "response_types": [
+    "code"
+  ],
+  "token_endpoint_auth_method": "none",
+  "dpop_bound_access_tokens": true,
+  "scope": "atproto space:de.pheise.apps.laufklar.friendRuns?authority=*&action=read space:de.pheise.apps.laufklar.friendRuns?authority=self&action=create&action=update&action=delete&manage=create&manage=update space:de.pheise.apps.laufklar.friendInbox?authority=self&action=read&manage=create space:de.pheise.apps.laufklar.friendInbox?authority=*&action=create&action=update&action=delete space:de.pheise.apps.laufklar.clubRuns?authority=*&action=read&action=create&action=update&action=delete include:org.atgrp.authParticipate"
+}
