@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -217,7 +219,7 @@ private fun RankedRuns(runs: List<SharedRun>, incomplete: Boolean) {
             TextButton(enabled = weekOffset > 0, onClick = { weekOffset-- }) { Text("Später") }
         }
         if (incomplete) Text("Der aktuelle Stand ist unvollständig.", color = Peach)
-        if (ranking.isEmpty()) Text("In dieser Woche sind keine geteilten Läufe sichtbar.", color = Muted)
+        if (ranking.isEmpty()) Text("Für diese Woche gibt es keine Läufe mit Distanzangabe.", color = Muted)
         ranking.forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${row.rank}.", color = Lime)
@@ -233,8 +235,12 @@ private fun RankedRuns(runs: List<SharedRun>, incomplete: Boolean) {
         weekly.forEach {
             Column {
                 Text(it.author.handle)
-                Text("${it.day.format(formatter)} · ${it.mode.label} · ${Metrics.km(it.meters.toDouble())} km · ${Metrics.duration(it.activeSeconds.toDouble())}",
-                    color = Muted)
+                val details = listOfNotNull(
+                    it.day.format(formatter), it.modeLabel,
+                    it.meters?.let { meters -> "${Metrics.km(meters.toDouble())} km" },
+                    it.activeSeconds?.let { seconds -> Metrics.duration(seconds.toDouble()) },
+                )
+                Text(details.joinToString(" · "), color = Muted)
             }
         }
     }
@@ -253,7 +259,11 @@ internal fun ShareRunCard(run: Run, community: Community, openCommunity: () -> U
         if (state.account == null) {
             OutlinedButton(onClick = openCommunity) { Text("Community öffnen") }
         } else {
-            OutlinedButton(enabled = !state.busy, onClick = { show = true }) {
+            OutlinedButton(enabled = !state.busy, onClick = {
+                friends = existing.isEmpty() || existing.any { it.target == ShareTarget.FRIENDS }
+                club = existing.any { it.target == ShareTarget.MUNICH }
+                show = true
+            }) {
                 Text(if (existing.isEmpty()) "Zusammenfassung teilen" else "Freigaben aktualisieren")
             }
             existing.forEach { PublicationRow(it, state.busy, community) }
@@ -265,8 +275,9 @@ internal fun ShareRunCard(run: Run, community: Community, openCommunity: () -> U
             onDismissRequest = { show = false },
             title = { Text("Lauf teilen") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${summary.day.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))} · ${summary.mode.label} · ${Metrics.km(summary.meters.toDouble())} km · ${Metrics.duration(summary.activeSeconds.toDouble())} aktive Zeit")
+                    Text("Bei neuen Freigaben sehen die Empfänger auch, wann du den Lauf mit Laufklar geteilt hast. Die Startzeit bleibt privat.", color = Muted)
                     FilterChip(friends, { friends = !friends }, label = { Text("Bestätigte Freunde") })
                     FilterChip(club, { club = !club }, label = { Text("Mitglieder von Läufer München") })
                 }

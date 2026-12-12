@@ -18,6 +18,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
@@ -42,7 +43,31 @@ internal data class Publication(
     val target: ShareTarget,
     val state: Delivery,
     val summary: SharedSummary,
-)
+    val record: ActivityRecord,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("runId", runId).put("target", target.name).put("state", state.name)
+        .put("day", summary.day.toString()).put("meters", summary.meters)
+        .put("seconds", summary.activeSeconds).put("mode", summary.mode.name)
+        .apply {
+            if (record.createdAt != null) put("rkey", record.key).put("createdAt", record.createdAt.toString())
+        }
+
+    companion object {
+        fun restore(owner: Account, json: JSONObject): Publication {
+            val runId = json.getString("runId")
+            // Pre-for-my versions computed this key on demand, even for pending operations.
+            val record = if (json.has("createdAt")) {
+                ActivityRecord(json.getString("rkey"), Instant.parse(json.getString("createdAt")))
+            } else {
+                ActivityRecord(stableKey("${owner.did}/$runId"), null)
+            }
+            return Publication(runId, ShareTarget.valueOf(json.getString("target")), Delivery.valueOf(json.getString("state")),
+                SharedSummary(LocalDate.parse(json.getString("day")), json.getInt("meters"), json.getLong("seconds"),
+                    de.laufklar.app.RunMode.valueOf(json.getString("mode"))), record)
+        }
+    }
+}
 
 internal class Community(context: Context) {
     private val vault = Vault(context)
@@ -171,7 +196,9 @@ internal class Community(context: Context) {
         }
         protocol.ensureOwnSpaces(client, owner)
         for (target in targets) {
-            val publication = Publication(runId, target, Delivery.SHARING, summary)
+            val existing = mutable.value.shares.find { it.runId == runId && it.target == target }
+            val publication = existing?.copy(state = Delivery.SHARING, summary = summary)
+                ?: Publication(runId, target, Delivery.SHARING, summary, ActivityRecord.create())
             updatePublication(owner, publication)
             sendPublication(owner, publication)
         }
@@ -187,7 +214,9 @@ internal class Community(context: Context) {
         mutable.update { it.copy(message = "Freigabe zurückgezogen.") }
     }
 
-    fun retry(publication: Publication) = perform { sendPublication(account(), publication) }
+    fun retry(publication: Publication) = perform {
+        if (publication in mutable.value.shares) sendPublication(account(), publication)
+    }
 
     private fun perform(action: suspend () -> Unit) {
         scope.launch {
@@ -292,16 +321,15 @@ internal class Community(context: Context) {
             ShareTarget.FRIENDS -> SpaceAddress(owner.did, SocialSchema.friendRuns)
             ShareTarget.MUNICH -> SpaceAddress(munich.did, SocialSchema.clubRuns)
         }
-        val key = stableKey("${owner.did}/${publication.runId}")
         if (publication.state == Delivery.WITHDRAWING) {
-            protocol.withdraw(client, owner, address, key)
+            protocol.withdraw(client, owner, address, publication.record)
             mutable.update { it.copy(shares = it.shares.filterNot { stored -> stored.runId == publication.runId && stored.target == publication.target }) }
             save(owner)
         } else {
             if (publication.target == ShareTarget.MUNICH) {
                 require(protocol.clubAccess(client, owner, munich, requestedClub) == ClubAccess.MEMBER)
             }
-            protocol.share(client, owner, address, key, publication.summary)
+            protocol.share(client, owner, address, publication.record, publication.summary)
             updatePublication(owner, publication.copy(state = Delivery.SHARED))
         }
     }
@@ -323,11 +351,7 @@ internal class Community(context: Context) {
         val friends = saved.optJSONArray("friends").objects().map {
             Friend(Account(it.getString("did"), it.getString("handle")), it.getString("requestId"), Friendship.valueOf(it.getString("status")))
         }
-        val publications = saved.optJSONArray("shares").objects().map {
-            Publication(it.getString("runId"), ShareTarget.valueOf(it.getString("target")), Delivery.valueOf(it.getString("state")),
-                SharedSummary(LocalDate.parse(it.getString("day")), it.getInt("meters"), it.getLong("seconds"),
-                    de.laufklar.app.RunMode.valueOf(it.getString("mode"))))
-        }
+        val publications = saved.optJSONArray("shares").objects().map { Publication.restore(account, it) }
         mutable.update { it.copy(account = account, friends = friends, runs = emptyList(), club = guestClub(), shares = publications) }
     }
 
@@ -336,11 +360,7 @@ internal class Community(context: Context) {
         val friends = current.friends.map {
             JSONObject().put("did", it.account.did).put("handle", it.account.handle).put("requestId", it.requestId).put("status", it.status.name)
         }
-        val shares = current.shares.map {
-            JSONObject().put("runId", it.runId).put("target", it.target.name).put("state", it.state.name)
-                .put("day", it.summary.day.toString()).put("meters", it.summary.meters)
-                .put("seconds", it.summary.activeSeconds).put("mode", it.summary.mode.name)
-        }
+        val shares = current.shares.map(Publication::toJson)
         val json = JSONObject().put("friends", JSONArray(friends)).put("shares", JSONArray(shares)).put("requestedClub", requestedClub)
         withContext(Dispatchers.IO) { vault.write(stateKey(account), json) }
     }

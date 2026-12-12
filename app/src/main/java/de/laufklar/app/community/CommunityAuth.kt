@@ -35,7 +35,7 @@ internal class CommunityAuth(vault: Vault, http: HttpClient) {
     }
 
     private val oauth = AtOAuth(
-        clientMetadataUrl = "${SocialSchema.site}/oauth-client.json",
+        clientMetadataUrl = SocialSchema.clientId,
         redirectUri = SocialSchema.redirect,
         sessionStore = sessions,
         pendingStore = pending,
