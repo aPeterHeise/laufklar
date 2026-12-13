@@ -25,7 +25,7 @@ class CommunityModelsTest {
 
     @Test
     fun rankingUsesCalendarWeekAuthorDidAndOneContributionPerRecord() {
-        val run = SharedRun("peter-run-a", peter, monday, 2_500, 900, RunMode.OUTDOOR)
+        val run = SharedRun("peter-run-a", peter, monday, 2_500, 900, RunMode.OUTDOOR.label)
         val rows = rankWeek(listOf(
             run, run,
             run.copy(uri = "peter-run-b", author = peter.copy(handle = "new.example"), meters = 1_500),

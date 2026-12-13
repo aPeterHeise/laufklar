@@ -4,7 +4,7 @@ Laufklar ist eine native Android-App für Outdoor-Läufe und Laufband mit Blueto
 
 ## Installieren
 
-Laufklar benötigt Android 14 oder neuer. Öffentliche Vorschau-APKs mit SHA-256-Prüfsumme findest du unter [GitHub Releases](https://github.com/aPeterHeise/laufklar/releases). Die Community kommt mit der Testversion **0.1.15** über [Firebase App Distribution](https://appdistribution.firebase.google.com/) zu eingeladenen Testern. Installiere Updates über die bestehende App, damit der lokale Verlauf erhalten bleibt.
+Laufklar benötigt Android 14 oder neuer. Öffentliche Vorschau-APKs mit SHA-256-Prüfsumme findest du unter [GitHub Releases](https://github.com/aPeterHeise/laufklar/releases). Eingeladene Tester erhalten die Community-Version **0.1.20** über [Firebase App Distribution](https://appdistribution.firebase.google.com/). Installiere Updates über die bestehende App, damit der lokale Verlauf erhalten bleibt.
 
 1. In **Google Health → Verbindungen → Fitbit Air → Herzfrequenz teilen → Starten** die Übertragung aktivieren.
 2. In Laufklar **Pulssensor verbinden**, Bluetooth-Freigaben erteilen, das Air auswählen und gegebenenfalls die Android-Pairingabfrage bestätigen. Warten, bis Live-Puls erscheint.
@@ -20,10 +20,14 @@ Firebase App Distribution wird [manuell mit einem Release-Befehl](docs/RELEASING
 
 ## Freunde und Laufclubs
 
-1. Öffne **Community** und melde dich mit deinem AT-Protocol-Handle an. Eurosky, Bluesky und andere Anbieter mit Spaces-Unterstützung verwenden denselben Login. Über **Eurosky-Konto erstellen** kannst du ein neues Konto anlegen.
-2. Unter **Freunde** fragst du eine Freundschaft per Handle an. Nach der Bestätigung kannst du die geteilten Läufe deiner Freunde im Feed und in deiner persönlichen Wochenrangliste sehen. Die Rangliste zählt geteilte Kilometer von Montag bis Sonntag.
+1. Öffne **Community**. Über [Vibe ID erstellen](https://vibemarket.pheise.de/account) bestätigst du deine E-Mail mit Google. Kehre danach zu Laufklar zurück und melde dich per OAuth mit deinem vollständigen Handle an. Das funktioniert auch mit Eurosky, Bluesky und anderen kompatiblen Anbietern.
+2. Unter **Freunde** siehst du deine privaten Kontakte, Läufe und öffentlichen Clubmitgliedschaften. Suche nach Namen oder löse einen exakten Handle auf. Das angezeigte öffentliche Verzeichnis erhält deine Eingabe. Wähle eine Person und prüfe ihre DID. **Privat speichern** legt einen Kontakt an. Eine separate Freundschaftsanfrage ermöglicht nach Bestätigung den gemeinsamen Feed und die Wochenrangliste.
 3. Unter **Entdecken** findest du „Läufer München“ und kannst den Beitritt in Laufklar anfragen. Das Clubprofil ist öffentlich. Clubfeed und Clubrangliste sind für bestätigte Mitglieder sichtbar.
-4. Öffne einen gespeicherten Lauf und wähle **Mit der Community teilen**. Die Vorschau zeigt Datum, Distanz, aktive Laufzeit, Laufart und Empfänger. Unter **Meine Freigaben** kannst du einen Beitrag auch nach lokalem Löschen des Laufs zurückziehen.
+4. Öffne einen gespeicherten Lauf. **Lauf privat speichern** legt eine Zusammenfassung im persönlichen Space ab. Mit **Zusammenfassung teilen** wählst du separat deine Empfänger. Die Vorschau zeigt Datum, Distanz, aktive Laufzeit, Laufart und Empfänger. Unter **Meine Freigaben** kannst du einen Beitrag auch nach lokalem Löschen des Laufs zurückziehen.
+
+[Android-Einrichtung und lokale Tests für VibeMarket](docs/VIBEMARKET.md)
+
+Neue Freigaben verwenden das Laufdatenformat von [for-my.space](https://www.for-my.space/) im jeweiligen privaten AT-Protocol-Space. Die Empfänger sehen auch, wann du den Beitrag mit Laufklar erstellt hast. Die genaue Startzeit, deine Strecke auf der Karte, Puls und Notizen bleiben privat. Frühere Freigaben kannst du weiterhin ändern und zurückziehen. Andere Apps brauchen Unterstützung für die Laufklar-Spaces und die passenden Zugriffsrechte.
 
 ## Ein dauerhaftes Ziel
 

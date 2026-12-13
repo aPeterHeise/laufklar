@@ -1,6 +1,5 @@
 package de.laufklar.app.community
 
-import de.laufklar.app.RunMode
 import io.github.kikin81.atproto.runtime.XrpcClient
 import io.github.kikin81.atproto.runtime.XrpcError
 import io.ktor.client.HttpClient
@@ -15,16 +14,12 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.contentOrNull
 import java.time.Instant
-import java.time.LocalDate
 
 internal class CommunityProtocol(private val http: HttpClient) {
     private val spaces = SpaceTransport(http)
-    private val recordKey = Regex("[A-Za-z0-9._~:-]{1,512}")
 
-    suspend fun find(handle: String) = spaces.identity(handle)
+    suspend fun verify(account: Account) = spaces.verify(account)
 
     suspend fun ensureOwnSpaces(client: XrpcClient, owner: Account) {
         create(client, SpaceAddress(owner.did, SocialSchema.friendRuns), false)
@@ -156,6 +151,7 @@ internal class CommunityProtocol(private val http: HttpClient) {
 
     private suspend fun groupAction(client: XrpcClient, club: CommunityClub, method: String): JsonObject {
         val endpoint = spaces.pds(club.did)
+        require(endpoint == SocialSchema.groupHost)
         val server = XrpcClient(endpoint, http).queryJson("com.atproto.server.describeServer", obj())
         val audience = checkNotNull(server.string("did"))
         val serviceAuth = client.queryJson("com.atproto.server.getServiceAuth", obj("aud" to text(audience), "lxm" to text(method)))
@@ -176,35 +172,25 @@ internal class CommunityProtocol(private val http: HttpClient) {
         val credential = spaces.credential(space, client)
         val moderation = spaces.records(credential, club.did, SocialSchema.label).mapNotNull {
             val label = it.field("value") ?: return@mapNotNull null
-            if (label.string("val") == "!takedown" && !label.flag("neg")) label.field("subject")?.string("uri") else null
+            if (label.string("val") != "!takedown" || label.flag("neg")) return@mapNotNull null
+            label.string("uri") ?: label.field("subject")?.string("uri")
         }.toSet()
-        return loadWriters(spaces.writers(credential).filterNot { it in moderation || "at://$it" in moderation }) { did ->
+        return loadWriters(spaces.writers(credential).filterNot { it in moderation || "at://$it" in moderation || "$space/$it" in moderation }) { did ->
             readRuns(credential, spaces.account(did)).filterNot { it.uri in moderation }
         }
     }
 
     private suspend fun readRuns(credential: SpaceCredential, author: Account): List<SharedRun> =
-        spaces.records(credential, author.did, SocialSchema.activity).mapNotNull { item ->
-            val value = item.field("value") ?: return@mapNotNull null
-            if (value.string("\$type") != SocialSchema.activity) return@mapNotNull null
-            val rkey = item.string("rkey")?.takeIf(recordKey::matches) ?: return@mapNotNull null
-            val uri = "${credential.space}/${author.did}/${SocialSchema.activity}/$rkey"
-            val day = runCatching { LocalDate.parse(value.string("day")) }.getOrNull() ?: return@mapNotNull null
-            val meters = (value["meters"] as? JsonPrimitive)?.intOrNull?.takeIf { it in 1..200_000 } ?: return@mapNotNull null
-            val time = (value["activeSeconds"] as? JsonPrimitive)?.intOrNull?.takeIf { it in 1..21_600 } ?: return@mapNotNull null
-            val mode = RunMode.entries.firstOrNull { it.name == value.string("mode") } ?: return@mapNotNull null
-            SharedRun(uri, author, day, meters, time.toLong(), mode)
-        }
+        // A single paginated pass covers both collections in this run Space.
+        spaces.records(credential, author.did).mapNotNull { decodeRun(credential.space, author, it) }.distinctBy { it.uri }
 
-    suspend fun share(client: XrpcClient, owner: Account, space: SpaceAddress, key: String, run: SharedSummary) {
-        put(client, owner, space, SocialSchema.activity, key, obj(
-            "\$type" to text(SocialSchema.activity), "day" to text(run.day.toString()), "meters" to JsonPrimitive(run.meters),
-            "activeSeconds" to JsonPrimitive(run.activeSeconds), "mode" to text(run.mode.name),
-        ))
+    suspend fun share(client: XrpcClient, owner: Account, space: SpaceAddress, record: ActivityRecord, run: SharedSummary) {
+        put(client, owner, space, record.collection, record.key, record.encode(run),
+            requireKnownLexicon = record.collection == SocialSchema.legacyActivity)
     }
 
-    suspend fun withdraw(client: XrpcClient, owner: Account, space: SpaceAddress, key: String) =
-        delete(client, owner, space, SocialSchema.activity, key)
+    suspend fun withdraw(client: XrpcClient, owner: Account, space: SpaceAddress, record: ActivityRecord) =
+        delete(client, owner, space, record.collection, record.key)
 
     private suspend fun put(
         client: XrpcClient,

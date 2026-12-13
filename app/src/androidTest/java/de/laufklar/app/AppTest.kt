@@ -98,7 +98,7 @@ class AppTest {
         awaitReady()
         compose.onNodeWithText("Community", useUnmergedTree = true).performClick()
         compose.onNodeWithText("Mit deinem AT-Protocol-Konto anmelden").assertIsDisplayed()
-        compose.onNodeWithText("Eurosky-Konto erstellen").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Vibe ID erstellen").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Entdecken").performScrollTo().performClick()
         compose.onNodeWithText("Läufer München").assertIsDisplayed()
         compose.onNodeWithText("Melde dich an, um den Beitritt anzufragen.").assertIsDisplayed()

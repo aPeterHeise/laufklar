@@ -2,6 +2,8 @@ package de.laufklar.app.community
 
 import android.content.Context
 import de.laufklar.app.Vault
+import de.pheise.vibemarket.VibeError
+import io.github.kikin81.atproto.runtime.XrpcClient
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
@@ -18,6 +20,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
@@ -31,6 +34,9 @@ internal data class CommunityState(
     val club: ClubView = ClubView(munich),
     val shares: List<Publication> = emptyList(),
     val message: String? = null,
+    val library: List<LibraryList> = emptyList(),
+    val people: People? = null,
+    val feedEnabled: Boolean = false,
     val inviteHandle: String? = null,
 )
 
@@ -42,7 +48,31 @@ internal data class Publication(
     val target: ShareTarget,
     val state: Delivery,
     val summary: SharedSummary,
-)
+    val record: ActivityRecord,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("runId", runId).put("target", target.name).put("state", state.name)
+        .put("day", summary.day.toString()).put("meters", summary.meters)
+        .put("seconds", summary.activeSeconds).put("mode", summary.mode.name)
+        .apply {
+            if (record.createdAt != null) put("rkey", record.key).put("createdAt", record.createdAt.toString())
+        }
+
+    companion object {
+        fun restore(owner: Account, json: JSONObject): Publication {
+            val runId = json.getString("runId")
+            // Pre-for-my versions computed this key on demand, even for pending operations.
+            val record = if (json.has("createdAt")) {
+                ActivityRecord(json.getString("rkey"), Instant.parse(json.getString("createdAt")))
+            } else {
+                ActivityRecord(stableKey("${owner.did}/$runId"), null)
+            }
+            return Publication(runId, ShareTarget.valueOf(json.getString("target")), Delivery.valueOf(json.getString("state")),
+                SharedSummary(LocalDate.parse(json.getString("day")), json.getInt("meters"), json.getLong("seconds"),
+                    de.laufklar.app.RunMode.valueOf(json.getString("mode"))), record)
+        }
+    }
+}
 
 internal class Community(context: Context) {
     private val vault = Vault(context)
@@ -68,8 +98,10 @@ internal class Community(context: Context) {
         openBrowser(auth.begin(normalized))
     }
 
-    fun completeLogin(url: String) = perform {
-        restore(auth.complete(url))
+    fun completeLogin(url: String) = perform(accountBound = false) {
+        val account = auth.complete(url)
+        mutable.value = CommunityState(busy = true, inviteHandle = mutable.value.inviteHandle)
+        restore(account)
         refreshAccount()
     }
 
@@ -130,17 +162,82 @@ internal class Community(context: Context) {
         save(account)
     }
 
-    fun requestFriend(handle: String) = perform {
+    private suspend fun sdk() = auth.runningLibrary(account())
+
+    private suspend fun loadLibrary() {
+        mutable.update { it.copy(library = emptyList()) }
+        val library = sdk().readLibrary()
+        mutable.update { it.copy(library = library) }
+    }
+
+    fun more(list: LibraryList) = perform {
+        if (list !in mutable.value.library) return@perform
+        val next = list.more() ?: return@perform
+        mutable.update { state -> state.copy(library = state.library.map { if (it === list) next else it }) }
+    }
+
+    fun createSpace() = perform {
+        val message = try {
+            sdk().createPrivateSpace()
+            "Persönlicher Space angelegt."
+        } catch (e: VibeError) {
+            if (e.code != "SpaceAlreadyExists") throw e
+            "Persönlicher Space besteht bereits."
+        }
+        mutable.update { it.copy(message = message) }
+        loadLibrary()
+    }
+
+    fun search(query: String, exact: Boolean, more: Boolean = false) = perform {
+        val previous = if (more) mutable.value.people else null
+        mutable.update { it.copy(people = previous) }
+        val results = sdk().people(query, exact, previous)
+        mutable.update { it.copy(people = results) }
+    }
+
+    fun addContact(friend: Account) = perform {
+        check(friend in checkNotNull(mutable.value.people).matches)
+        val added = sdk().addFriendOnce(friend.did) != null
+        mutable.update { it.copy(message = if (added) "Privat gespeichert." else "Bereits privat gespeichert.") }
+        loadLibrary()
+    }
+
+    fun saveRun(runId: String, summary: SharedSummary) = perform {
         val owner = account()
-        val friend = protocol.find(handle)
+        val key = "private-run-${stableKey("${owner.did}/$runId")}"
+        if (withContext(Dispatchers.IO) { vault.read(key) } != null) {
+            mutable.update { it.copy(message = "Dieser Lauf ist bereits privat gespeichert.") }
+            return@perform
+        }
+        sdk().save(summary.privateRun())
+        withContext(Dispatchers.IO) { vault.write(key, JSONObject().put("saved", true)) }
+        mutable.update { it.copy(message = "Lauf privat gespeichert.") }
+    }
+
+    private suspend fun ensureFeed(client: XrpcClient, owner: Account) {
+        protocol.ensureOwnSpaces(client, owner)
+        mutable.update { it.copy(feedEnabled = true) }
+    }
+
+    fun enableFeed() = perform {
+        val owner = account()
+        ensureFeed(auth.client(), owner)
+        save(owner)
+        refreshFeed(owner)
+    }
+
+    fun requestFriend(friend: Account) = perform {
+        val owner = account()
+        check(friend in checkNotNull(mutable.value.people).matches)
+        protocol.verify(friend)
         require(friend.did != owner.did) { "Das ist dein eigenes Konto." }
         val old = mutable.value.friends.find { it.account.did == friend.did }
         if (old?.status == Friendship.OUTGOING || old == null || old.status == Friendship.REMOVED) {
             val request = old?.takeIf { it.status == Friendship.OUTGOING }
                 ?: Friend(friend, UUID.randomUUID().toString(), Friendship.OUTGOING)
-            updateFriend(owner, request)
             val client = auth.client()
-            protocol.ensureOwnSpaces(client, owner)
+            ensureFeed(client, owner)
+            updateFriend(owner, request)
             protocol.sendFriendEvent(client, owner, request, "request")
             mutable.update { it.copy(inviteHandle = null, message = "Freundschaftsanfrage gesendet.") }
         } else {
@@ -169,9 +266,11 @@ internal class Community(context: Context) {
         require(ShareTarget.MUNICH !in targets || protocol.clubAccess(client, owner, munich, requestedClub) == ClubAccess.MEMBER) {
             "Bestätige erst deine Mitgliedschaft in Läufer München."
         }
-        protocol.ensureOwnSpaces(client, owner)
+        if (ShareTarget.FRIENDS in targets) ensureFeed(client, owner)
         for (target in targets) {
-            val publication = Publication(runId, target, Delivery.SHARING, summary)
+            val existing = mutable.value.shares.find { it.runId == runId && it.target == target }
+            val publication = existing?.copy(state = Delivery.SHARING, summary = summary)
+                ?: Publication(runId, target, Delivery.SHARING, summary, ActivityRecord.create())
             updatePublication(owner, publication)
             sendPublication(owner, publication)
         }
@@ -187,11 +286,15 @@ internal class Community(context: Context) {
         mutable.update { it.copy(message = "Freigabe zurückgezogen.") }
     }
 
-    fun retry(publication: Publication) = perform { sendPublication(account(), publication) }
+    fun retry(publication: Publication) = perform {
+        if (publication in mutable.value.shares) sendPublication(account(), publication)
+    }
 
-    private fun perform(action: suspend () -> Unit) {
+    private fun perform(accountBound: Boolean = true, action: suspend () -> Unit) {
+        val expectedDid = mutable.value.account?.did
         scope.launch {
             operations.withLock {
+                if (accountBound && expectedDid != mutable.value.account?.did) return@withLock
                 mutable.update { it.copy(busy = true, message = null) }
                 try {
                     action()
@@ -208,8 +311,13 @@ internal class Community(context: Context) {
 
     private suspend fun refreshAccount() {
         val owner = mutable.value.account ?: return
+        loadLibrary()
+        if (mutable.value.feedEnabled) refreshFeed(owner)
+    }
+
+    private suspend fun refreshFeed(owner: Account) {
+        mutable.update { it.copy(runs = emptyList(), incomplete = true) }
         val client = auth.client()
-        protocol.ensureOwnSpaces(client, owner)
         val inbox = protocol.friendEvents(client, owner)
         for (event in inbox.entries.sortedBy { it.createdAt }) reconcile(owner, event)
         val friends = mutable.value.friends
@@ -292,16 +400,15 @@ internal class Community(context: Context) {
             ShareTarget.FRIENDS -> SpaceAddress(owner.did, SocialSchema.friendRuns)
             ShareTarget.MUNICH -> SpaceAddress(munich.did, SocialSchema.clubRuns)
         }
-        val key = stableKey("${owner.did}/${publication.runId}")
         if (publication.state == Delivery.WITHDRAWING) {
-            protocol.withdraw(client, owner, address, key)
+            protocol.withdraw(client, owner, address, publication.record)
             mutable.update { it.copy(shares = it.shares.filterNot { stored -> stored.runId == publication.runId && stored.target == publication.target }) }
             save(owner)
         } else {
             if (publication.target == ShareTarget.MUNICH) {
                 require(protocol.clubAccess(client, owner, munich, requestedClub) == ClubAccess.MEMBER)
             }
-            protocol.share(client, owner, address, key, publication.summary)
+            protocol.share(client, owner, address, publication.record, publication.summary)
             updatePublication(owner, publication.copy(state = Delivery.SHARED))
         }
     }
@@ -323,12 +430,10 @@ internal class Community(context: Context) {
         val friends = saved.optJSONArray("friends").objects().map {
             Friend(Account(it.getString("did"), it.getString("handle")), it.getString("requestId"), Friendship.valueOf(it.getString("status")))
         }
-        val publications = saved.optJSONArray("shares").objects().map {
-            Publication(it.getString("runId"), ShareTarget.valueOf(it.getString("target")), Delivery.valueOf(it.getString("state")),
-                SharedSummary(LocalDate.parse(it.getString("day")), it.getInt("meters"), it.getLong("seconds"),
-                    de.laufklar.app.RunMode.valueOf(it.getString("mode"))))
-        }
-        mutable.update { it.copy(account = account, friends = friends, runs = emptyList(), club = guestClub(), shares = publications) }
+        val publications = saved.optJSONArray("shares").objects().map { Publication.restore(account, it) }
+        val feedEnabled = saved.optBoolean("feedEnabled", friends.isNotEmpty() || publications.isNotEmpty())
+        mutable.update { it.copy(account = account, friends = friends, runs = emptyList(), club = guestClub(),
+            shares = publications, feedEnabled = feedEnabled, people = null, library = emptyList()) }
     }
 
     private suspend fun save(account: Account) {
@@ -336,12 +441,8 @@ internal class Community(context: Context) {
         val friends = current.friends.map {
             JSONObject().put("did", it.account.did).put("handle", it.account.handle).put("requestId", it.requestId).put("status", it.status.name)
         }
-        val shares = current.shares.map {
-            JSONObject().put("runId", it.runId).put("target", it.target.name).put("state", it.state.name)
-                .put("day", it.summary.day.toString()).put("meters", it.summary.meters)
-                .put("seconds", it.summary.activeSeconds).put("mode", it.summary.mode.name)
-        }
-        val json = JSONObject().put("friends", JSONArray(friends)).put("shares", JSONArray(shares)).put("requestedClub", requestedClub)
+        val shares = current.shares.map(Publication::toJson)
+        val json = JSONObject().put("feedEnabled", current.feedEnabled).put("friends", JSONArray(friends)).put("shares", JSONArray(shares)).put("requestedClub", requestedClub)
         withContext(Dispatchers.IO) { vault.write(stateKey(account), json) }
     }
 }
@@ -349,6 +450,9 @@ internal class Community(context: Context) {
 private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else List(length()) { getJSONObject(it) }
 
 private fun communityError(error: Exception): String = when {
+    error is VibeError && error.status in setOf(401, 403) ->
+        "Zugriff verweigert. Bitte neu anmelden und Berechtigungen prüfen."
+    error is VibeError -> "Dienst nicht verfügbar. Bitte Space und Anbieter prüfen."
     error.hasError("SpaceNotFound") -> "Der Space ist noch nicht verfügbar oder du hast keinen Zugriff. Bitte aktualisieren."
     error.hasError("JoinClosed") -> "Für diesen Club brauchst du eine Einladung."
     error.hasError("InvalidToken", "ExpiredToken", "AuthRequired") -> "Die Anmeldung ist abgelaufen. Bitte erneut anmelden."

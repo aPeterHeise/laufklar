@@ -16,5 +16,5 @@
   ],
   "token_endpoint_auth_method": "none",
   "dpop_bound_access_tokens": true,
-  "scope": "atproto space:de.pheise.apps.laufklar.friendRuns?authority=*&action=read space:de.pheise.apps.laufklar.friendRuns?authority=self&action=create&action=update&action=delete&manage=create&manage=update space:de.pheise.apps.laufklar.friendInbox?authority=self&action=read&manage=create space:de.pheise.apps.laufklar.friendInbox?authority=*&action=create&action=update&action=delete space:de.pheise.apps.laufklar.clubRuns?authority=*&action=read&action=create&action=update&action=delete include:org.atgrp.authParticipate"
+  "scope": "atproto space:de.pheise.apps.laufklar.friendRuns?authority=*&action=read space:de.pheise.apps.laufklar.friendRuns?authority=self&action=create&action=update&action=delete&manage=create&manage=update space:de.pheise.apps.laufklar.friendInbox?authority=self&action=read&manage=create space:de.pheise.apps.laufklar.friendInbox?authority=*&action=create&action=update&action=delete space:de.pheise.apps.laufklar.clubRuns?authority=*&action=read&action=create&action=update&action=delete include:org.atgrp.authParticipate space:de.pheise.vibemarket.personal?manage=create&action=read&action=create&collection=space.for-my.activity&collection=de.pheise.vibemarket.friend"
 }

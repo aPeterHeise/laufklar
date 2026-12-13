@@ -13,25 +13,19 @@ import kotlin.math.roundToLong
 
 internal object SocialSchema {
     const val namespace = "de.pheise.apps.laufklar"
-    const val activity = "$namespace.activity"
+    const val activity = "space.for-my.activity"
+    const val legacyActivity = "$namespace.activity"
     const val friendRuns = "$namespace.friendRuns"
     const val friendInbox = "$namespace.friendInbox"
     const val friendEvent = "$namespace.friendEvent"
     const val clubRuns = "$namespace.clubRuns"
     const val label = "com.atproto.label.record"
     const val site = "https://laufklar.apps.pheise.de"
+    const val clientId = "$site/oauth-client.json"
     const val redirect = "de.pheise.apps.laufklar:/oauth"
-    const val signup = "https://portal.eurosky.tech/create-account"
-
-    val scope = listOf(
-        "atproto",
-        "space:$friendRuns?authority=*&action=read",
-        "space:$friendRuns?authority=self&action=create&action=update&action=delete&manage=create&manage=update",
-        "space:$friendInbox?authority=self&action=read&manage=create",
-        "space:$friendInbox?authority=*&action=create&action=update&action=delete",
-        "space:$clubRuns?authority=*&action=read&action=create&action=update&action=delete",
-        "include:org.atgrp.authParticipate",
-    ).joinToString(" ")
+    const val signup = "https://vibemarket.pheise.de/account"
+    const val directory = de.pheise.vibemarket.Providers.PUBLIC_INDEX
+    const val groupHost = de.pheise.vibemarket.Providers.GRAIN
 }
 
 internal data class CommunityClub(val city: String, val name: String, val did: String, val handle: String)
@@ -66,9 +60,9 @@ internal data class SharedRun(
     val uri: String,
     val author: Account,
     val day: LocalDate,
-    val meters: Int,
-    val activeSeconds: Long,
-    val mode: RunMode,
+    val meters: Int?,
+    val activeSeconds: Long?,
+    val modeLabel: String,
 )
 
 internal data class SharedSummary(val day: LocalDate, val meters: Int, val activeSeconds: Long, val mode: RunMode) {
@@ -95,9 +89,9 @@ internal fun weekOf(day: LocalDate): LocalDate = day.with(TemporalAdjusters.prev
 
 internal fun rankWeek(runs: List<SharedRun>, day: LocalDate): List<LeaderboardRow> {
     val monday = weekOf(day)
-    val rows = runs.asSequence().filter { weekOf(it.day) == monday }.distinctBy { it.uri }
+    val rows = runs.asSequence().filter { it.meters != null && weekOf(it.day) == monday }.distinctBy { it.uri }
         .groupBy { it.author.did }.values
-        .map { entries -> LeaderboardRow(0, entries.first().author, entries.sumOf { it.meters.toLong() }, entries.size) }
+        .map { entries -> LeaderboardRow(0, entries.first().author, entries.sumOf { requireNotNull(it.meters).toLong() }, entries.size) }
         .sortedWith(compareByDescending<LeaderboardRow> { it.meters }.thenBy { it.author.handle })
     var rank = 0
     return rows.mapIndexed { index, row ->

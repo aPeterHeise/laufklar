@@ -1,6 +1,8 @@
 # Laufklar · Freunde, Wochenranglisten und Laufclubs
 
-Stand 11. Dezember 2026
+> Der ursprüngliche Pilotplan beschreibt den gegenseitigen Feed und Münchner Club. Für Registrierung, persönliche Spaces, Suche und OAuth gilt die [aktuelle SDK-Anbindung](VIBEMARKET.md).
+
+Stand 13. Dezember 2026
 
 ## Erste Version
 
@@ -39,6 +41,22 @@ Für die erste Version genügen Handle-Suche und App-Link. Ein optionaler späte
 - **Korrekturen und Rücknahme.** Eine stabile Zuordnung von lokalem Lauf, angemeldeter DID und Ziel-Space zum Remote-Record hält Wiederholungen duplikatfrei. Die App bietet je Ziel „Aktualisieren“ und „Freigabe zurückziehen“. Der lokale Löschdialog zeigt bestehende Freigaben und bietet ihre Rücknahme an. Ein verschlüsselter Auftragsstatus übersteht App-Neustart und Offline-Betrieb. Eine noch ausstehende Löschung bleibt sichtbar und wird nie dem nach einem Kontowechsel angemeldeten Konto zugeordnet.
 - **Wochenrangliste.** Gemeinsame Kalenderwoche Montag bis Sonntag, für den Pilot `Europe/Berlin`. Maßgeblich ist der beim Teilen bestätigte Lauftag. Addiert werden die Meter der für die jeweilige Ansicht sichtbaren Läufe, gruppiert nach DID. Bei Gleichstand gibt es geteilte Plätze. Outdoor und Laufband zählen gleich, die Laufart bleibt erkennbar. Ein fehlgeschlagener Abruf führt zu „Stand unvollständig“. Das eigene Training zählt erst, wenn es für das jeweilige Ziel geteilt wurde.
 - **Datenabruf.** Feed und Rangliste verwenden denselben aktuellen Satz gültiger, sichtbarer Beiträge. Im Pilot lädt Laufklar beim Öffnen und bei Aktualisierung und berechnet die Summen auf dem Gerät. Die App leert fremde Daten bei Abmeldung oder bestätigtem Zugriffsverlust. Ein zentraler Index oder Push-Dienst hängt von gemessenen Abrufzeiten und gewünschter Skalierung ab. Ein eigener PDS ist für den Pilot nicht eingeplant. [Space Sync](https://atproto.com/guides/space-sync), [Euroskys Serverstandorte](https://eurosky.tech/transparency/)
+
+### Laufdatenformat für Freunde und Clubs
+
+Neue Beiträge in `friendRuns` und `clubRuns` nutzen [space.for-my.activity](https://tangled.org/larakin.systems/for-my/blob/main/lexicons/space/for-my/activity.json) mit `sport=run`. Beide Spaces behalten ihre eigenen Zugriffsregeln. Das Format allein gibt anderen Apps keinen Zugriff. Freundschaftsanfragen und Mitgliedschaften verwenden weiterhin ihre bisherigen Datensätze.
+
+| Laufklar | Feld im geteilten Beitrag |
+| --- | --- |
+| Lauftag in Berlin | `startedAtPrecision=day` und `startedAt` um 12 Uhr UTC als Platzhalter, ohne Zeitzonenversatz |
+| Draußen oder Laufband | `environment=outdoor` oder `indoor` |
+| Gerundete, gegebenenfalls korrigierte Meter | `distance` als Dezimalzeichenfolge |
+| Aktive Aufnahmezeit ohne aufgezeichnete Pausen und Cooldown | `movingTime` in ganzen Sekunden. Stillstand bei laufender Aufnahme kann darin enthalten sein. |
+| Erstellen der Freigabe | `createdAt` und `createdWith.clientId` für Laufklar |
+
+Pro Ziel speichert Laufklar vor dem Senden einen neuen [TID](https://atproto.com/specs/tid) und den Erstellungszeitpunkt. Wiederholungen und Korrekturen nutzen dieselbe Adresse. Frühere Beiträge bleiben in `de.pheise.apps.laufklar.activity` und behalten ihren Schlüssel auch bei Korrekturen und Rücknahmen. Es gibt keine automatische Neuveröffentlichung.
+
+Der Feed liest beide Formate im jeweiligen Space. Bei [exakten Zeitangaben anderer Apps](https://tangled.org/larakin.systems/for-my/blob/main/docs/conventions.md) gilt der Lauftag mit dem angegebenen UTC-Versatz, sonst das UTC-Datum. Fehlt die aktive Zeit, entfällt sie in der Anzeige. Ohne verwertbare Distanz bleibt der Lauf im Feed und zählt in der Rangliste weder als Lauf noch als Strecke.
 
 ## Freigabekriterien
 

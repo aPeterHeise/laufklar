@@ -7,6 +7,7 @@
       "key": "literal:self",
       "description": "Run summaries shared with confirmed friends.",
       "collections": [
+        "space.for-my.activity",
         "de.pheise.apps.laufklar.activity"
       ]
     }

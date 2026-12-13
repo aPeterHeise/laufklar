@@ -1,5 +1,6 @@
 package de.laufklar.app.community
 
+import de.laufklar.app.BuildConfig
 import de.laufklar.app.Vault
 import io.github.kikin81.atproto.oauth.AtOAuth
 import io.github.kikin81.atproto.oauth.OAuthSession
@@ -35,12 +36,12 @@ internal class CommunityAuth(vault: Vault, http: HttpClient) {
     }
 
     private val oauth = AtOAuth(
-        clientMetadataUrl = "${SocialSchema.site}/oauth-client.json",
+        clientMetadataUrl = SocialSchema.clientId,
         redirectUri = SocialSchema.redirect,
         sessionStore = sessions,
         pendingStore = pending,
         httpClient = http,
-        scope = SocialSchema.scope,
+        scope = BuildConfig.OAUTH_SCOPE,
     )
 
     suspend fun begin(handle: String): String = oauth.beginLogin(handle)
@@ -57,6 +58,11 @@ internal class CommunityAuth(vault: Vault, http: HttpClient) {
     }
 
     suspend fun client(): XrpcClient = oauth.createClient()
+
+    suspend fun runningLibrary(owner: Account): de.pheise.vibemarket.VibeMarket {
+        check(account()?.did == owner.did)
+        return client().runningLibrary(owner)
+    }
 
     suspend fun logout() {
         try {
