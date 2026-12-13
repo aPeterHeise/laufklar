@@ -150,7 +150,7 @@ class MainActivity:ComponentActivity(){
             when{
                 !ready->Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
                 privacy->PrivacyScreen{privacy=false}
-                active!=null->ActiveScreen(live,profile,onConnect=::connectSensor)
+                active!=null->ActiveScreen(live,profile,runs,onConnect=::connectSensor)
                 detailId!=null->{val r=runs.find{it.id==detailId};if(r==null)LaunchedEffect(detailId){detailId=null}else DetailScreen(r,profile,onBack={detailId=null},onNotice={notice=it},onCommunity={detailId=null;tab=4})}
                 tab==0->Home(profile,runs,onStart={m,w,r->start(m,w,r)},onConnect=::connectSensor,onProfile={tab=3},onTempoStart={m,w,r,min,path,token->start(m,w,r,min,path,token)},onBeltStart={w,r,intent,min,token->start(RunMode.TREADMILL,w,r,min,false,token,intent)})
                 tab==1->History(runs){detailId=it.id}
@@ -236,7 +236,7 @@ fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minu
                     val selected = beltIntent == intent
                     val title = if (intent == BeltIntent.TEMPO) "Tempo für $goal km üben" else intent.label
                     val description = when (intent) {
-                        BeltIntent.FREE -> "Du bestimmst Tempo und Dauer. Passende Daten werden nach dem Lauf automatisch verglichen."
+                        BeltIntent.FREE -> "Du bestimmst Tempo und Dauer. Mit freiwilligen Aufgaben und Live-Vergleich."
                         BeltIntent.FOUNDATION -> "Eine kurze Aufgabe für deine Grundlagenausdauer."
                         BeltIntent.TEMPO -> if (intent.workout in planning.available) "Kontrolliert zügige Abschnitte mit Erholung." else planning.tempoAdvice
                     }
@@ -367,7 +367,7 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
         Text("Auf der Laufstartseite verbindet sich dein gespeicherter Sensor automatisch. Nach dem Lauf und außerhalb der App ohne Aufzeichnung wird die Verbindung freigegeben. Veraltete Pulswerte steuern das Coaching nicht.",fontSize=12.sp,color=Muted)
     }},confirmButton={TextButton(onClick=onDismiss){Text("Fertig")}},dismissButton={TextButton(onClick={Live.sensor.scan()}){Text("Erneut suchen")}})
 }
-@Composable internal fun ActiveScreen(snapshot:ActiveRunSnapshot,profile:Profile,onConnect:()->Unit){
+@Composable internal fun ActiveScreen(snapshot:ActiveRunSnapshot,profile:Profile,history:List<Run> = emptyList(),onConnect:()->Unit){
     val run=snapshot.run ?: return
     if(snapshot.control==RunControl.OPEN_COMPLETION){CooldownScreen(run,snapshot);return}
     val context=LocalContext.current
@@ -402,7 +402,7 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
     Page{
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Eyebrow(if(snapshot.autoPaused)"AUTO-PAUSE" else if(paused)"PAUSE" else "LIVE · ${run.mode.label}",Lime);Text(run.workoutLabel(),color=Muted,fontSize=12.sp)}
         if (treadmill) {
-            TreadmillMetrics(run, hr, speed)
+            TreadmillMetrics(run, hr, speed, history)
             TreadmillTaskCard(run, paused, onSkip = { command(RunService.SKIP_MISSION) },
                 onStart = { offer ->
                     context.startService(Intent(context, RunService::class.java).setAction(RunService.START_BELT_OFFER)
@@ -728,7 +728,10 @@ private fun RunSummaryCard(run: Run, summary: RunSummary, profile: Profile) {
             Text("Letzter Lauf vom ${dateText(last.date)} · ${Metrics.km(last.distance)} km · ${Metrics.duration(last.active)} aktiv · ${Metrics.duration(last.total)} gesamt",
                 fontSize=12.sp,color=Muted)
         }
-        if (run.mode == RunMode.TREADMILL) BeltSummaryCards(summary, runs)
+        if (run.mode == RunMode.TREADMILL) {
+            PersonalBenchmark(run, runs)
+            BeltSummaryCards(summary, runs)
+        }
         summary.cooldownDrop?.let { drop ->
             Text("Pulsänderung nach 60 Sekunden: ${if(drop>0) "−$drop" else "+${-drop}"} bpm · ${summary.recovery.label}",color=Muted,fontSize=13.sp)
         }

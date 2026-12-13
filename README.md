@@ -4,7 +4,7 @@ Laufklar ist eine native Android-App für Outdoor-Läufe und Laufband mit Blueto
 
 ## Installieren
 
-Laufklar benötigt Android 14 oder neuer. Öffentliche Vorschau-APKs mit SHA-256-Prüfsumme findest du unter [GitHub Releases](https://github.com/aPeterHeise/laufklar/releases). Eingeladene Tester erhalten die Community-Version **0.1.23** über [Firebase App Distribution](https://appdistribution.firebase.google.com/). Installiere Updates über die bestehende App, damit der lokale Verlauf erhalten bleibt.
+Laufklar benötigt Android 14 oder neuer. Öffentliche Vorschau-APKs mit SHA-256-Prüfsumme findest du unter [GitHub Releases](https://github.com/aPeterHeise/laufklar/releases). Eingeladene Tester erhalten die Version **0.1.24** über [Firebase App Distribution](https://appdistribution.firebase.google.com/). Installiere Updates über die bestehende App, damit der lokale Verlauf erhalten bleibt.
 
 1. In **Google Health → Verbindungen → Fitbit Air → Herzfrequenz teilen → Starten** die Übertragung aktivieren.
 2. In Laufklar **Pulssensor verbinden**, Bluetooth-Freigaben erteilen, das Air auswählen und gegebenenfalls die Android-Pairingabfrage bestätigen. Warten, bis Live-Puls erscheint.
@@ -49,11 +49,17 @@ Die 500-Meter-Ansagen bleiben einstellbar. Der Coach erklärt den Puls anhand de
 
 ## Laufband
 
-- **Frei laufen** ist die Vorauswahl. Du bestimmst Tempo und Dauer und hörst Strecke und frischen Puls.
+- **Frei laufen** ist die Vorauswahl. Du bestimmst Tempo und Dauer. Bei gleichmäßigem Bandtempo und stabiler Steigung bietet Laufklar nach dem Aufwärmen bis zu zwei freiwillige Dreiminutenaufgaben an. Tippe auf die Aufgabe und dann auf „Starten“. „Frei weiterlaufen“ beendet weitere Angebote. Wenn passende Bewegungsdaten vorliegen, hörst du bei Distanzmeldungen auch den Vorsprung oder Rückstand zur gleichen aktiven Zeit im letzten Laufbandlauf.
 - **Grundlage üben** startet nach dem Ankommen eine Aufgabe. Die Live-Ansicht zeigt Zweck, Restzeit und Ende. Mit „Frei weiterlaufen“ kannst du die Aufgabe beenden. Nach einer abgeschlossenen Grundaufgabe kannst du eine passende zweite Aufgabe starten.
 - **Tempo üben** bietet kontrolliert zügige Abschnitte mit Erholung. Die App richtet den Vorschlag am Profilziel aus und nennt den Grund, wenn Tempo heute nicht angeboten wird.
 
-Ankommen dauert höchstens fünf aktive Minuten. Wische im Metrikbereich zwischen **Übersicht** und **Puls**. Die Regler und die Aufgabenkarte bleiben dabei stehen. Ein Tap ändert das Bandtempo um 0,1 km/h. Gedrückthalten wiederholt den Schritt. Tippen auf den Wert öffnet die Direkteingabe. Tempovorgaben werden in km/h angesagt. Die gewöhnlichen Distanzansagen nennen die Strecke und, wenn verfügbar, den Puls.
+Ankommen dauert höchstens fünf aktive Minuten. Wische im Metrikbereich zwischen **Übersicht**, **Puls** und **Vergleich**. Die Höhe passt sich der gewählten Ansicht an. Ein Tap ändert das Bandtempo um 0,1 km/h. Gedrückthalten wiederholt den Schritt. Tippen auf den Wert öffnet die Direkteingabe. Tempovorgaben werden in km/h angesagt. Die gewöhnlichen Distanzansagen nennen die Strecke und, wenn verfügbar, den Puls.
+
+**Vergleich** zeigt deinen persönlichen Rang, deine bisherige Bestmarke und den letzten Laufbandlauf. Die Wertung beginnt ab zehn aktiven Minuten und einem Kilometer. Die erste gewertete Aufzeichnung setzt die Referenz. Für den Rang zählen frühere abgeschlossene Laufbandläufe, außer wiederhergestellten Aufzeichnungen. Bei Punktgleichheit teilen sich Läufe den Rang. Die Berechnung verwendet die korrigierte oder geschätzte Distanz und die aktive Zeit. Bei 10 km/h bekommst du 100 Punkte pro Kilometer. Die Formel lautet `runden(100 × km × begrenzen(√(Ø km/h / 10), 0,8, 1,2))`.
+
+**Meter pro 100 Herzschläge** zeigen, wie weit du mit derselben Zahl an Herzschlägen gekommen bist. Ab einer Minute und 80 % Pulsabdeckung schätzt die App die Schläge aus zeitgewichtetem Durchschnittspuls × aktiven Minuten. Pausen und Messlücken über zehn Sekunden zählen nicht zur Abdeckung. Steigung und Tagesform können den Wert beeinflussen. Die Punkte bleiben unabhängig vom Sensor.
+
+Die Schlussansage vergleicht die Punkte mit dem letzten Laufbandlauf und nennt einen nächsten Schritt. Ein möglicher 48-Stunden-Hinweis zur nächsten Tempoeinheit setzt 30 aktive Minuten voraus. Die Freigaberegeln für Tempotraining bleiben bestehen.
 
 Nach dem Speichern vergleicht Laufklar jeden Laufbandlauf automatisch mit dem Verlauf, auch einen Lauf im Modus **Frei laufen**. Der Rückblick zeigt Strecke und aktive Zeit des letzten Laufbandlaufs. Falls geeignete Messdaten vorliegen, zeigt er zusätzlich den Puls bei vergleichbarer Bandbelastung.
 
@@ -61,7 +67,7 @@ Die Outdoor-Aufgaben und ihre Auswahl beschreibt der [Coaching-Plan](docs/COACHI
 
 ## Der Trainer im Alltag
 
-Draußen lernt der Trainer den Pulsrichtwert aus drei Läufen mit gleichmäßigen Abschnitten und ausreichend Pulsdaten. Am Laufband kann er bereits aus drei ruhigen Minuten mit stabilem Tempo und Puls einen vorläufigen Bereich ableiten. Für die Live-Ermittlung braucht die App das Bandtempo und eine stabile Steigung. Prüfe den Startwert von 0 %, wenn das Band geneigt ist. Geeignete Läufe helfen, den Richtwert für spätere Aufgaben anzupassen. Die Pulsansicht zeigt deinen aktuellen Puls, die Profilzone und den Bereich der Zone 2. Ein Pulsziel erscheint bei der Aufgabe, für die es gilt.
+Draußen lernt der Trainer den Pulsrichtwert aus drei Läufen mit gleichmäßigen Abschnitten und ausreichend Pulsdaten. Am Laufband kann er bereits aus drei ruhigen Minuten mit stabilem Tempo und Puls einen vorläufigen Bereich ableiten. Für die Live-Ermittlung braucht die App das Bandtempo und eine stabile Steigung. Prüfe den Startwert von 0 %, wenn das Band geneigt ist. Geeignete Läufe helfen, den Richtwert für spätere Aufgaben anzupassen. Die Pulsansicht zeigt die aktuelle Profilzone mit ihren Pulsgrenzen. Weiß steht für den unteren Bereich, Grün für Zone 2, Gelb für zügige Ausdauer in Zone 3, Orange für intensive Tempoabschnitte in Zone 4 und Rot für Zone 5. [Einordnung der fünf Trainingszonen bei Polar](https://www.polar.com/en/guide/heart-rate-zones) Ein Pulsziel erscheint bei der Aufgabe, für die es gilt.
 
 Es gibt keinen 12-Wochen-Abschluss und keine automatische Zielverschärfung. Empfehlungen werden aus lokal aufgezeichneten Läufen neu berechnet:
 
@@ -71,7 +77,7 @@ Es gibt keinen 12-Wochen-Abschluss und keine automatische Zielverschärfung. Emp
 - **Wiedereinstieg:** nach mindestens 14 Tagen Pause die ersten drei Einheiten kürzen.
 - **Erholung:** wiederholte Entlastungshinweise, Müdigkeit und zu schnell gewachsener Umfang führen zu leichteren Vorschlägen.
 
-Die Tagesform lässt sich für Outdoor und Laufband getrennt auswählen. Die zusätzliche Option „Gesundheitlich angeschlagen“ steht beim Outdoor-Start und empfiehlt Erholung. Leistungsvergleiche berücksichtigen nur gleiche Tagesform; angeschlagene oder müde Läufe verändern kein aus erholten Läufen gelerntes Ausgangstempo. Jeder Lauf zählt weiterhin zur Trainingsbelastung. Intensivere Einheiten sind erst nach der im Profil bestätigten Klärung der ärztlichen Rückfrage, mehreren Läufen und ausreichendem Abstand wählbar. Maximal eine Tempoeinheit innerhalb von sieben Tagen. Ein Ziel wird nur mit der **gesamten verstrichenen Zeit einschließlich Pausen** als erreicht erkannt; Outdoor und Laufband werden getrennt betrachtet.
+Die Tagesform lässt sich für Outdoor und Laufband getrennt auswählen. Die zusätzliche Option „Gesundheitlich angeschlagen“ steht beim Outdoor-Start und empfiehlt Erholung. Der Vergleich bei gleicher Bandbelastung berücksichtigt nur gleiche Tagesform. Die persönliche Punktewertung umfasst alle Tagesformen. Angeschlagene oder müde Läufe verändern kein aus erholten Läufen gelerntes Ausgangstempo. Jeder Lauf zählt weiterhin zur Trainingsbelastung. Intensivere Einheiten sind erst nach der im Profil bestätigten Klärung der ärztlichen Rückfrage, mehreren Läufen und ausreichendem Abstand wählbar. Maximal eine Tempoeinheit innerhalb von sieben Tagen. Ein Ziel wird nur mit der **gesamten verstrichenen Zeit einschließlich Pausen** als erreicht erkannt; Outdoor und Laufband werden getrennt betrachtet.
 
 Erfolgreiche, gut verträgliche Tempoaufgaben können später einen kleinen nächsten Schritt ermöglichen. Dafür wertet der Coach die gemessene Ausführung der Aufgabe und den Abstand zur letzten Tempoeinheit aus. Für eine automatische Temposteigerung braucht er verlässliche Messdaten. Dies ist ein nachvollziehbarer lokaler Regelalgorithmus, kein klinisch validierter oder cloudbasierter KI-Trainer.
 

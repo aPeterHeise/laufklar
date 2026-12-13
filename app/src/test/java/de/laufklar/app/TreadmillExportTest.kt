@@ -50,8 +50,9 @@ class TreadmillExportTest {
         assertEquals(75, pair.current.speedTenths)
         assertEquals(4, match.delta)
         assertEquals(summary, CoachingCodec.summary(CoachingCodec.summary(summary)))
-        assertTrue(summary.audio.contains("7,5 Kilometer pro Stunde"))
-        assertTrue(summary.audio.contains("waren es 2"))
+        assertTrue(summary.audio.contains("Punkte"))
+        assertTrue(summary.audio.contains("letzten Laufbandlauf"))
+        assertTrue(summary.audio.length < 190)
     }
 
     @Test fun legacyRunSuppliesTheProvisionalPulseRangeStoredInTheNextRun() {

@@ -103,6 +103,13 @@ object CoachingEvidence {
                 maxGrade = maxOf(maxGrade, grade)
             }
         }
+        val (hr, coverage) = pulseAverage(run, start, end)
+        val load = if (gradeDistance >= meters * .8) (loadDistance + (meters - gradeDistance)) / meters else null
+        val grade = if (gradeDistance >= meters * .99 && maxGrade - minGrade <= .5) (minGrade + maxGrade) / 2 else null
+        return Section(start, end, meters, hr, coverage, load, grade)
+    }
+
+    internal fun pulseAverage(run: Run, start: Double, end: Double): Pair<Double?, Double> {
         var covered = 0.0
         var sum = 0.0
         val pulses = run.pulses
@@ -112,14 +119,13 @@ object CoachingEvidence {
             val p = pulses[index]
             val q = pulses[++index]
             if (q.time - p.time !in 1..10_000 || p.bpm !in 30..250 || q.elapsed - p.elapsed !in 0.0..10.0) continue
+            if (run.pauses.any { it.from < q.time && it.until > p.time }) continue
             val overlap = (minOf(end, q.elapsed) - maxOf(start, p.elapsed)).coerceAtLeast(0.0)
             covered += overlap
             sum += overlap * p.bpm
         }
         val coverage = (covered / (end - start)).coerceIn(0.0, 1.0)
-        val load = if (gradeDistance >= meters * .8) (loadDistance + (meters - gradeDistance)) / meters else null
-        val grade = if (gradeDistance >= meters * .99 && maxGrade - minGrade <= .5) (minGrade + maxGrade) / 2 else null
-        return Section(start, end, meters, if (coverage >= .8) sum / covered else null, coverage, load, grade)
+        return (if (coverage >= .8) sum / covered else null) to coverage
     }
 
     fun quiet(run: Run, start: Double, end: Double): Boolean {

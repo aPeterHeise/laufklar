@@ -42,17 +42,6 @@ data class BeltComparison(
         else -> BeltComparisonReason.NONE
     }
 
-    fun spoken(): String {
-        val today = currentHr.roundToInt()
-        val previous = previousHr.roundToInt()
-        val pair = pairs.first()
-        return when (kind) {
-            BeltMatch.EXACT -> "Bei gleicher Bandbelastung lag dein Puls heute bei $today, beim Vergleichslauf bei $previous."
-            BeltMatch.SHORT -> "Bei ${BeltSpeed.speak(pair.current.speedTenths)} lag dein Puls heute bei $today, beim Vergleichslauf bei $previous. ${explanation.label}"
-            BeltMatch.SIMILAR -> "Bei ${BeltSpeed.speak(pair.current.speedTenths)} lag dein Puls heute bei $today. Beim Vergleichslauf bei ${BeltSpeed.speak(pair.previous.speedTenths)} waren es $previous."
-        }
-    }
-
     fun asRunComparison(reference: Run): RunComparison {
         val sections = pairs.map { ComparedSection(0.0, it.current.section.meters, it.current.section, it.previous.section) }
         val pace = sections.sumOf { it.current.seconds } * 1000 / sections.sumOf { it.current.meters }
