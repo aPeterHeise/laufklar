@@ -1,3 +1,5 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -13,11 +15,16 @@ android {
         applicationId = "de.laufklar.app"
         minSdk = 34
         targetSdk = 36
-        versionCode = 20
-        versionName = "0.1.19"
+        versionCode = 21
+        versionName = "0.1.20"
+        val metadata = JsonSlurper().parse(rootProject.file("community-hosting/public/oauth-client.json")) as Map<*, *>
+        buildConfigField("String", "OAUTH_SCOPE", JsonOutput.toJson(metadata["scope"] as String))
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("debug")
@@ -32,6 +39,7 @@ kotlin {
     compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
 }
 dependencies {
+    implementation(files("libs/vibemarket-0.3.0.jar"))
     val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)

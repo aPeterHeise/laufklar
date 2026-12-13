@@ -19,7 +19,7 @@ import java.time.Instant
 internal class CommunityProtocol(private val http: HttpClient) {
     private val spaces = SpaceTransport(http)
 
-    suspend fun find(handle: String) = spaces.identity(handle)
+    suspend fun verify(account: Account) = spaces.verify(account)
 
     suspend fun ensureOwnSpaces(client: XrpcClient, owner: Account) {
         create(client, SpaceAddress(owner.did, SocialSchema.friendRuns), false)
@@ -151,6 +151,7 @@ internal class CommunityProtocol(private val http: HttpClient) {
 
     private suspend fun groupAction(client: XrpcClient, club: CommunityClub, method: String): JsonObject {
         val endpoint = spaces.pds(club.did)
+        require(endpoint == SocialSchema.groupHost)
         val server = XrpcClient(endpoint, http).queryJson("com.atproto.server.describeServer", obj())
         val audience = checkNotNull(server.string("did"))
         val serviceAuth = client.queryJson("com.atproto.server.getServiceAuth", obj("aud" to text(audience), "lxm" to text(method)))

@@ -43,14 +43,9 @@ internal suspend fun XrpcClient.sendJson(method: String, input: JsonObject, prox
 }
 
 internal class SpaceTransport(private val http: HttpClient) {
-    suspend fun identity(handle: String): Account {
-        val normalized = handle.trim().removePrefix("@").lowercase(java.util.Locale.ROOT)
-        require(handlePattern.matches(normalized)) { "Gib einen vollständigen AT-Protocol-Handle ein." }
-        val discovery = XrpcClient("https://public.api.bsky.app", http)
-        val did = checkNotNull(discovery.queryJson("com.atproto.identity.resolveHandle", obj("handle" to text(normalized))).string("did"))
-        val doc = document(did)
-        require("at://$normalized" in doc.aliases) { "Der Handle konnte nicht bestätigt werden." }
-        return Account(did, normalized)
+    suspend fun verify(account: Account) {
+        require(handlePattern.matches(account.handle))
+        require("at://${account.handle}" in document(account.did).aliases)
     }
 
     suspend fun account(did: String): Account = document(did).let { Account(did, it.aliases.firstOrNull()?.removePrefix("at://") ?: did) }

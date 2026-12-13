@@ -1,6 +1,8 @@
 package de.laufklar.app.community
 
 import de.laufklar.app.RunMode
+import de.pheise.vibemarket.Activity
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
@@ -26,6 +28,8 @@ private object ActivityKeys {
     }
 }
 
+internal fun SharedSummary.privateRun() = Activity.Run(meters, activeSeconds.toInt(), day)
+
 internal data class ActivityRecord(val key: String, val createdAt: Instant?) {
     val collection get() = if (createdAt == null) SocialSchema.legacyActivity else SocialSchema.activity
 
@@ -41,20 +45,13 @@ internal data class ActivityRecord(val key: String, val createdAt: Instant?) {
             "\$type" to text(collection), "day" to text(run.day.toString()), "meters" to JsonPrimitive(run.meters),
             "activeSeconds" to JsonPrimitive(run.activeSeconds), "mode" to text(run.mode.name),
         )
-        return obj(
-            "\$type" to text(collection),
-            "sport" to text("run"),
-            "environment" to text(when (run.mode) {
-                RunMode.OUTDOOR -> "outdoor"
-                RunMode.TREADMILL -> "indoor"
-            }),
-            "startedAt" to text("${run.day}T12:00:00.000Z"),
-            "startedAtPrecision" to text("day"),
+        val encoded = Json.parseToJsonElement(run.privateRun().encode().toString()) as JsonObject
+        // Keep the original creation time on updates and the existing Laufklar mode extension.
+        return JsonObject(encoded + mapOf(
+            "environment" to text(if (run.mode == RunMode.OUTDOOR) "outdoor" else "indoor"),
             "createdAt" to text(createdAt.toString()),
             "createdWith" to obj("clientId" to text(SocialSchema.clientId)),
-            "distance" to text(run.meters.toString()),
-            "movingTime" to JsonPrimitive(run.activeSeconds),
-        )
+        ))
     }
 }
 

@@ -23,17 +23,9 @@ internal object SocialSchema {
     const val site = "https://laufklar.apps.pheise.de"
     const val clientId = "$site/oauth-client.json"
     const val redirect = "de.pheise.apps.laufklar:/oauth"
-    const val signup = "https://portal.eurosky.tech/create-account"
-
-    val scope = listOf(
-        "atproto",
-        "space:$friendRuns?authority=*&action=read",
-        "space:$friendRuns?authority=self&action=create&action=update&action=delete&manage=create&manage=update",
-        "space:$friendInbox?authority=self&action=read&manage=create",
-        "space:$friendInbox?authority=*&action=create&action=update&action=delete",
-        "space:$clubRuns?authority=*&action=read&action=create&action=update&action=delete",
-        "include:org.atgrp.authParticipate",
-    ).joinToString(" ")
+    const val signup = "https://vibemarket.pheise.de/account"
+    const val directory = de.pheise.vibemarket.Providers.PUBLIC_INDEX
+    const val groupHost = de.pheise.vibemarket.Providers.GRAIN
 }
 
 internal data class CommunityClub(val city: String, val name: String, val did: String, val handle: String)

@@ -1,5 +1,7 @@
 # Laufklar · Freunde, Wochenranglisten und Laufclubs
 
+> Der ursprüngliche Pilotplan beschreibt den gegenseitigen Feed und Münchner Club. Für Registrierung, persönliche Spaces, Suche und OAuth gilt die [aktuelle SDK-Anbindung](VIBEMARKET.md).
+
 Stand 13. Dezember 2026
 
 ## Erste Version

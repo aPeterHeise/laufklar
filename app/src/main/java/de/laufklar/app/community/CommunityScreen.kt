@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,6 +42,7 @@ import de.laufklar.app.Muted
 import de.laufklar.app.Page
 import de.laufklar.app.Peach
 import de.laufklar.app.Run
+import de.pheise.vibemarket.LibraryStatus
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -50,13 +52,13 @@ internal fun CommunityScreen(community: Community) {
     val state by community.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var discover by rememberSaveable { mutableStateOf(false) }
-    var handle by rememberSaveable { mutableStateOf("") }
-    var newFriend by rememberSaveable { mutableStateOf("") }
+    var handle by remember(state.account?.did) { mutableStateOf("") }
+    var newFriend by remember(state.account?.did) { mutableStateOf("") }
 
     LaunchedEffect(discover, state.account?.did) {
-        if (discover) community.loadClub() else if (state.account != null) community.refresh()
+        if (discover) community.loadClub() else if (state.account != null && !state.busy) community.refresh()
     }
-    LaunchedEffect(state.inviteHandle) {
+    LaunchedEffect(state.inviteHandle, state.account?.did) {
         state.inviteHandle?.let { newFriend = it; discover = false }
     }
 
@@ -75,34 +77,45 @@ internal fun CommunityScreen(community: Community) {
         } else if (state.account == null) {
             CardBlock {
                 Text("Mit deinem AT-Protocol-Konto anmelden", style = MaterialTheme.typography.titleMedium)
+                Button(onClick = { context.openCommunityUrl(SocialSchema.signup) }) { Text("Vibe ID erstellen") }
+                Text("E-Mail mit Google bestätigen, Vibe ID bei ${de.pheise.vibemarket.Providers.VIBE} einrichten und hier mit dem vollständigen Handle anmelden.", color = Muted)
                 OutlinedTextField(
                     value = handle, onValueChange = { handle = it }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(), label = { Text("Handle") },
-                    placeholder = { Text("name.eurosky.social") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    placeholder = { Text("name.example") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
                 Text("Du kannst auch einen Bluesky-Handle oder ein anderes kompatibles Konto verwenden.", color = Muted)
                 Button(enabled = handle.isNotBlank() && !state.busy, onClick = {
                     community.beginLogin(handle) { context.openCommunityUrl(it) }
                 }) { Text("Anmelden") }
-                TextButton(onClick = { context.openCommunityUrl(SocialSchema.signup) }) { Text("Eurosky-Konto erstellen") }
             }
         } else if (!discover) {
             val owner = checkNotNull(state.account)
+            LibraryCard(state, community)
             CardBlock {
-                Text("Freund hinzufügen", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(newFriend, { newFriend = it }, label = { Text("AT-Protocol-Handle") },
+                Text("Person finden", style = MaterialTheme.typography.titleMedium)
+                Text("Das öffentliche Verzeichnis ${SocialSchema.directory} erhält deine Suche oder den exakten Handle. Es kennt nicht alle Profile.", color = Muted)
+                OutlinedTextField(newFriend, { newFriend = it }, label = { Text("Name oder Handle") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(enabled = newFriend.isNotBlank() && !state.busy, onClick = {
-                        community.requestFriend(newFriend)
-                    }) { Text("Anfragen") }
-                    TextButton(onClick = { context.shareInvite(owner.handle) }) { Text("Einladungslink") }
+                        community.search(newFriend, false)
+                    }) { Text("Suchen") }
+                    OutlinedButton(enabled = newFriend.isNotBlank() && !state.busy, onClick = {
+                        community.search(newFriend, true)
+                    }) { Text("Exakter Handle") }
                 }
-                Text("Bestätigte Freunde können die Läufe lesen, die du mit Freunden teilst.", color = Muted)
+                state.people?.takeIf { it.query == newFriend }?.let { people ->
+                    PeopleResults(people, owner, state.busy, community)
+                }
+                TextButton(onClick = { context.shareInvite(owner.handle) }) { Text("Einladungslink") }
+                if (!state.feedEnabled) {
+                    Text("Für gegenseitige Freigaben braucht Laufklar einen privaten Feed und einen Posteingang für Anfragen.", color = Muted)
+                    OutlinedButton(enabled = !state.busy, onClick = community::enableFeed) { Text("Feed und Posteingang anlegen") }
+                }
             }
-            OutlinedButton(enabled = !state.busy, onClick = community::refresh) { Text("Aktualisieren") }
             FriendsList(state, community)
-            RankedRuns(state.runs, state.incomplete)
+            if (state.feedEnabled) RankedRuns(state.runs, state.incomplete)
             if (state.shares.isNotEmpty()) {
                 CardBlock {
                     Text("Meine Freigaben", style = MaterialTheme.typography.titleMedium)
@@ -125,6 +138,63 @@ internal fun CommunityScreen(community: Community) {
 }
 
 @Composable
+private fun LibraryCard(state: CommunityState, community: Community) {
+    var create by remember(state.account?.did) { mutableStateOf(false) }
+    CardBlock {
+        Text("Meine Daten", style = MaterialTheme.typography.titleMedium)
+        Text(checkNotNull(state.account).did, color = Muted)
+        for (list in state.library) {
+            Text(list.kind.label, style = MaterialTheme.typography.titleSmall)
+            when (list.page.status) {
+                LibraryStatus.DENIED -> Text("Zugriff verweigert. Erneut anmelden und Rechte prüfen.", color = Peach)
+                LibraryStatus.MISSING_SPACE -> Text("Persönlicher Space fehlt.", color = Muted)
+                LibraryStatus.UNAVAILABLE -> Text("Nicht verfügbar. Bitte erneut versuchen.", color = Peach)
+                LibraryStatus.PARTIAL -> Text("Unvollständig geladen.", color = Peach)
+                LibraryStatus.OK -> if (list.entries.isEmpty() && !list.page.hasMore) Text("Keine Einträge", color = Muted)
+            }
+            list.entries.forEach { Text(it, color = Muted) }
+            if (list.page.hasMore) TextButton(enabled = !state.busy, onClick = { community.more(list) }) { Text("Weitere laden") }
+        }
+        if (state.library.any { it.page.status == LibraryStatus.MISSING_SPACE }) {
+            OutlinedButton(enabled = !state.busy, onClick = { create = true }) { Text("Persönlichen Space einrichten") }
+        }
+        OutlinedButton(enabled = !state.busy, onClick = community::refresh) { Text("Aktualisieren") }
+    }
+    if (create) AlertDialog(
+        onDismissRequest = { create = false }, title = { Text("Privaten Space anlegen?") },
+        text = { Text("Nur wenn noch keiner besteht. Kontakte und Läufe speicherst du danach einzeln bei deinem Kontoanbieter.") },
+        confirmButton = { Button(onClick = { create = false; community.createSpace() }) { Text("Anlegen") } },
+        dismissButton = { TextButton(onClick = { create = false }) { Text("Abbrechen") } },
+    )
+}
+
+@Composable
+private fun PeopleResults(people: People, owner: Account, busy: Boolean, community: Community) {
+    var selected by remember(owner.did, people) { mutableStateOf<Account?>(null) }
+    if (people.matches.isEmpty()) Text("Keine Treffer")
+    for (person in people.matches) {
+        TextButton(enabled = !busy && person.did != owner.did, onClick = { selected = person }) {
+            Text(listOfNotNull(people.names[person.did], "@${person.handle}", person.did).joinToString("\n"))
+        }
+    }
+    if (people.cursor != null) TextButton(enabled = !busy, onClick = {
+        community.search(people.query, false, more = true)
+    }) { Text("Weitere Treffer") }
+    selected?.let { person ->
+        AlertDialog(onDismissRequest = { selected = null }, title = { Text("DID bestätigen") },
+            text = { Column {
+                Text("@${person.handle}\n${person.did}")
+                Text("Privates Speichern sendet keine Anfrage. Eine separate Laufklar-Anfrage richtet den Feed und Posteingang ein. Bestätigte Freunde sehen deine für Freunde freigegebenen Läufe.")
+                TextButton(enabled = !busy, onClick = { selected = null; community.requestFriend(person) }) {
+                    Text("Stattdessen Freundschaft anfragen")
+                }
+            } },
+            confirmButton = { Button(enabled = !busy, onClick = { selected = null; community.addContact(person) }) { Text("Privat speichern") } },
+            dismissButton = { TextButton(onClick = { selected = null }) { Text("Abbrechen") } })
+    }
+}
+
+@Composable
 private fun FriendsList(state: CommunityState, community: Community) {
     val active = state.friends.filter { it.status != Friendship.REMOVED }
     var remove by rememberSaveable { mutableStateOf<String?>(null) }
@@ -134,6 +204,7 @@ private fun FriendsList(state: CommunityState, community: Community) {
         active.forEach { friend ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(friend.account.handle)
+                Text(friend.account.did, color = Muted)
                 Text(
                     when (friend.status) {
                         Friendship.INCOMING -> "Möchte sich mit dir verbinden"
@@ -219,7 +290,7 @@ private fun RankedRuns(runs: List<SharedRun>, incomplete: Boolean) {
             TextButton(enabled = weekOffset > 0, onClick = { weekOffset-- }) { Text("Später") }
         }
         if (incomplete) Text("Der aktuelle Stand ist unvollständig.", color = Peach)
-        if (ranking.isEmpty()) Text("Für diese Woche gibt es keine Läufe mit Distanzangabe.", color = Muted)
+        if (ranking.isEmpty() && !incomplete) Text("Für diese Woche gibt es keine Läufe mit Distanzangabe.", color = Muted)
         ranking.forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${row.rank}.", color = Lime)
@@ -231,7 +302,7 @@ private fun RankedRuns(runs: List<SharedRun>, incomplete: Boolean) {
     CardBlock {
         Text("Geteilte Läufe", style = MaterialTheme.typography.titleMedium)
         val weekly = runs.filter { weekOf(it.day) == start }
-        if (weekly.isEmpty()) Text("Für diese Woche gibt es noch keine Beiträge.", color = Muted)
+        if (weekly.isEmpty() && !incomplete) Text("Für diese Woche gibt es noch keine Beiträge.", color = Muted)
         weekly.forEach {
             Column {
                 Text(it.author.handle)
@@ -251,14 +322,16 @@ internal fun ShareRunCard(run: Run, community: Community, openCommunity: () -> U
     val state by community.state.collectAsStateWithLifecycle()
     val summary = SharedSummary.from(run) ?: return
     val existing = state.shares.filter { it.runId == run.id }
-    var show by rememberSaveable(run.id) { mutableStateOf(false) }
-    var friends by rememberSaveable(run.id) { mutableStateOf(true) }
-    var club by rememberSaveable(run.id) { mutableStateOf(false) }
+    var show by remember(run.id, state.account?.did) { mutableStateOf(false) }
+    var friends by remember(run.id, state.account?.did) { mutableStateOf(true) }
+    var club by remember(run.id, state.account?.did) { mutableStateOf(false) }
     CardBlock {
         Text("Mit der Community teilen", style = MaterialTheme.typography.titleMedium)
         if (state.account == null) {
             OutlinedButton(onClick = openCommunity) { Text("Community öffnen") }
         } else {
+            Text("Privat für ${state.account!!.did} · ${summary.day} · ${summary.meters} m · ${summary.activeSeconds} s", color = Muted)
+            Button(enabled = !state.busy, onClick = { community.saveRun(run.id, summary) }) { Text("Lauf privat speichern") }
             OutlinedButton(enabled = !state.busy, onClick = {
                 friends = existing.isEmpty() || existing.any { it.target == ShareTarget.FRIENDS }
                 club = existing.any { it.target == ShareTarget.MUNICH }
@@ -278,6 +351,7 @@ internal fun ShareRunCard(run: Run, community: Community, openCommunity: () -> U
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${summary.day.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))} · ${summary.mode.label} · ${Metrics.km(summary.meters.toDouble())} km · ${Metrics.duration(summary.activeSeconds.toDouble())} aktive Zeit")
                     Text("Bei neuen Freigaben sehen die Empfänger auch, wann du den Lauf mit Laufklar geteilt hast. Die Startzeit bleibt privat.", color = Muted)
+                    if (friends && !state.feedEnabled) Text("Dafür richtet Laufklar den privaten Feed und den Posteingang für Freundschaftsanfragen ein.", color = Muted)
                     FilterChip(friends, { friends = !friends }, label = { Text("Bestätigte Freunde") })
                     FilterChip(club, { club = !club }, label = { Text("Mitglieder von Läufer München") })
                 }
