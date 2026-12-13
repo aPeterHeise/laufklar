@@ -208,10 +208,10 @@ internal fun PersonalBenchmark(run: Run, history: List<Run>) {
                 LinearProgressIndicator(progress = { (result.points.toFloat() / result.bestPoints).coerceAtMost(1f) },
                     modifier = Modifier.fillMaxWidth(), color = Lime, trackColor = Ink)
                 Text(when {
-                    gap > 0 -> "Bisherige Bestmarke um $gap übertroffen"
+                    gap > 0 -> "Neue Bestmarke · +$gap Punkte"
                     gap == 0 -> "Bestmarke erreicht"
-                    else -> "Noch ${-gap} bis zur Bestmarke"
-                } + " · ${result.bestPoints} Punkte", color = Muted)
+                    else -> "Noch ${-gap} Punkte bis zur Bestmarke (${result.bestPoints})"
+                }, color = Muted, fontSize = 14.sp)
             }
         }
         if (lead != null) {
@@ -219,7 +219,7 @@ internal fun PersonalBenchmark(run: Run, history: List<Run>) {
                 lead > 0 -> "$lead m voraus"
                 lead < 0 -> "${-lead} m zurück"
                 else -> "Gleichauf"
-            } + " · gegenüber letztem Lauf nach ${Metrics.duration(run.activeSeconds)}", fontWeight = FontWeight.SemiBold)
+            } + " nach ${Metrics.duration(run.activeSeconds)} · ${Metrics.km(run.distance)} km", fontWeight = FontWeight.SemiBold)
         }
         field.last?.let { last ->
             val delta = if (result.points != null && result.previousPoints != null)
@@ -230,11 +230,11 @@ internal fun PersonalBenchmark(run: Run, history: List<Run>) {
                 delta > 0 -> " · heute +$delta"
                 else -> " · heute −${-delta}"
             }
-            Text("Letzter Lauf · ${Metrics.km(last.distance)} km" +
-                (result.previousPoints?.let { " · $it Punkte" } ?: "") + change, color = Muted)
+            Text("Zuletzt · ${Metrics.km(last.distance)} km" +
+                (result.previousPoints?.let { " · $it Punkte" } ?: "") + change, color = Muted, fontSize = 14.sp)
         }
         if (beats != null) Text("$beats m pro 100 Herzschläge" +
-            (priorBeats?.let { " · zuletzt $it m" } ?: ""), color = Lime)
+            (priorBeats?.let { " · zuletzt $it m" } ?: ""), color = Lime, fontSize = 14.sp)
         else Text("Für Meter pro 100 Herzschläge fehlen noch Pulswerte.", color = Muted, fontSize = 13.sp)
         TextButton(onClick = { details = !details }) {
             Text(if (details) "Erklärung schließen" else "Wie zählen die Punkte?")
@@ -302,12 +302,15 @@ fun TreadmillTaskCard(run: Run, paused: Boolean, onSkip: () -> Unit, onStart: (B
             else -> {
                 val cooldown = (session?.intense == true || run.workout == Workout.BASELINE) &&
                     attempt?.startedAt != null && attempt.state != MissionState.ABORTED
-                Eyebrow(if (cooldown) "Locker auslaufen" else "Freies Laufen", Lime)
-                when {
-                    offer != null -> Text("Freiwillig · 3 Minuten")
-                    session?.beltIntent == BeltIntent.FREE && run.meters == 0.0 ->
+                Eyebrow(when {
+                    offer != null -> "Freiwillig · 3 Minuten"
+                    cooldown -> "Locker auslaufen"
+                    else -> "Freies Laufen"
+                }, Lime)
+                if (offer == null) {
+                    if (session?.beltIntent == BeltIntent.FREE && run.meters == 0.0)
                         Text("Trag dein Bandtempo ein, damit Aufgaben und Vergleiche möglich sind.")
-                    else -> Text("Du bestimmst Tempo und Dauer.")
+                    else Text("Du bestimmst Tempo und Dauer.")
                 }
                 if (attempt?.state?.terminal == true && attempt.result.isNotBlank()) {
                     Text(attempt.result, color = Muted)
@@ -315,8 +318,14 @@ fun TreadmillTaskCard(run: Run, paused: Boolean, onSkip: () -> Unit, onStart: (B
             }
         }
         if (!paused && (warmup || waiting || active != null || offer != null)) {
-            if (offer != null) Button(onClick = { showOffer = true }) { Text(if (session?.beltIntent == BeltIntent.FREE) offer.mission.title else "Noch eine Aufgabe") }
-            TextButton(onClick = onSkip) { Text(if (warmup && session.beltIntent == BeltIntent.FREE) "Ankommen ausblenden" else "Frei weiterlaufen") }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (offer != null) Button(onClick = { showOffer = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    Text(if (session?.beltIntent == BeltIntent.FREE) offer.mission.title else "Noch eine Aufgabe")
+                }
+                TextButton(onClick = onSkip) {
+                    Text(if (warmup && session.beltIntent == BeltIntent.FREE) "Ankommen ausblenden" else "Frei weiterlaufen")
+                }
+            }
         }
     }
     if (showOffer && offer != null && !paused) AlertDialog(
