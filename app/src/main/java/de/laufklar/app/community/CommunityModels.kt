@@ -2,6 +2,8 @@ package de.laufklar.app.community
 
 import de.laufklar.app.Run
 import de.laufklar.app.RunMode
+import de.pheise.vibemarket.LibraryStatus
+import de.pheise.vibemarket.Providers
 import java.security.MessageDigest
 import java.time.DayOfWeek
 import java.time.Instant
@@ -24,8 +26,9 @@ internal object SocialSchema {
     const val clientId = "$site/oauth-client.json"
     const val redirect = "de.pheise.apps.laufklar:/oauth"
     const val signup = "https://vibemarket.pheise.de/account"
-    const val directory = de.pheise.vibemarket.Providers.PUBLIC_INDEX
-    const val groupHost = de.pheise.vibemarket.Providers.GRAIN
+    const val directory = Providers.PUBLIC_INDEX
+    const val groupHost = Providers.GRAIN
+    val trustedOrigins = setOf(groupHost, Providers.VIBE, Providers.EUROSKY, Providers.BLUESKY)
 }
 
 internal data class CommunityClub(val city: String, val name: String, val did: String, val handle: String)
@@ -44,7 +47,7 @@ internal enum class Friendship { OUTGOING, INCOMING, ACCEPTING, FRIEND, REMOVING
 
 internal data class Friend(val account: Account, val requestId: String, val status: Friendship)
 
-internal enum class ClubAccess { SIGN_IN, VISITOR, PENDING, CONFIRM, MEMBER }
+internal enum class ClubAccess { SIGN_IN, UNKNOWN, VISITOR, PENDING, CONFIRM, MEMBER }
 
 internal data class ClubView(
     val club: CommunityClub,
@@ -52,7 +55,7 @@ internal data class ClubView(
     val description: String = "Laufcommunity in ${club.city}",
     val access: ClubAccess = ClubAccess.SIGN_IN,
     val runs: List<SharedRun> = emptyList(),
-    val incomplete: Boolean = false,
+    val status: LibraryStatus = LibraryStatus.OK,
     val inviteOnly: Boolean = false,
 )
 

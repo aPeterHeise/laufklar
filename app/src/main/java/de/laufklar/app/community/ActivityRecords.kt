@@ -61,12 +61,8 @@ private val decimal = Regex("[0-9]+(?:\\.[0-9]+)?")
 
 private fun JsonObject.integer(key: String) = (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
 
-internal fun decodeRun(space: SpaceAddress, author: Account, item: JsonObject): SharedRun? {
-    val collection = item.string("collection") ?: return null
-    val key = item.string("rkey") ?: return null
-    val value = item.field("value") ?: return null
+internal fun decodeRun(uri: String, author: Account, collection: String, key: String, value: JsonObject): SharedRun? {
     if (value.string("\$type") != collection) return null
-    val uri = "$space/${author.did}/$collection/$key"
     if (collection == SocialSchema.legacyActivity && legacyKey.matches(key)) {
         val day = runCatching { LocalDate.parse(value.string("day")) }.getOrNull() ?: return null
         val meters = value.integer("meters")?.takeIf { it in 1..200_000 } ?: return null

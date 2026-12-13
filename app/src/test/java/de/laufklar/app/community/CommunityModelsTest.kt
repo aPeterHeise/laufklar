@@ -60,7 +60,7 @@ class CommunityModelsTest {
             sign()
         })
         assertEquals(64, raw.size)
-        val headers = SpaceCredential(SpaceAddress(peter.did, SocialSchema.friendRuns), "https://example.com", "token", key)
+        val headers = GuestCredential("token", key)
             .headers(jana.did)
         assertEquals(jana.did, headers["Atproto-Space-Audience"])
         assertTrue(headers.getValue("Signature-Input").contains("tag=\"atproto-space-credential\""))

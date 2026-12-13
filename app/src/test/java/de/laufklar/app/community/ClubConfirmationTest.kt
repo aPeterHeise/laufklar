@@ -23,7 +23,7 @@ class ClubConfirmationTest {
         server.createContext("/xrpc/com.atproto.space.putRecord") { exchange ->
             val input = exchange.requestBody.bufferedReader().use { Json.decodeFromString<JsonObject>(it.readText()) }
             request.set(input)
-            val requiresSchema = input.flag("validate")
+            val requiresSchema = input["validate"] == kotlinx.serialization.json.JsonPrimitive(true)
             val reply = if (requiresSchema) {
                 obj("error" to text("InvalidRequest"), "message" to text("Unknown lexicon type: org.atgrp.confirmation"))
             } else {

@@ -7,7 +7,6 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.json.JSONObject
@@ -17,8 +16,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetSocketAddress
-import java.security.KeyPairGenerator
-import java.security.spec.ECGenParameterSpec
 import java.time.Instant
 import java.time.LocalDate
 import java.util.concurrent.CopyOnWriteArrayList
@@ -31,9 +28,10 @@ class ActivityRecordsTest {
     private val summary = SharedSummary(day, 5000, 1500, RunMode.TREADMILL)
     private val activity = ActivityRecord("3jzfcijpj2z2a", Instant.parse("2026-12-10T18:45:00Z"))
 
-    private fun item(record: ActivityRecord, value: JsonObject) = obj(
-        "collection" to text(record.collection), "rkey" to text(record.key), "value" to value,
-    )
+    private fun decode(space: SpaceAddress, record: ActivityRecord, value: JsonObject): SharedRun? {
+        val uri = "$space/" + author.did + "/" + record.collection + "/" + record.key
+        return decodeRun(uri, author, record.collection, record.key, value)
+    }
 
     @Test
     fun onlyPreviewAndPublicationMetadataLeaveTheDevice() {
@@ -49,7 +47,7 @@ class ActivityRecordsTest {
             "distance" to text("5000"),
             "movingTime" to JsonPrimitive(1500),
         ), value)
-        val run = requireNotNull(decodeRun(friends, author, item(activity, value)))
+        val run = requireNotNull(decode(friends, activity, value))
         assertEquals("$friends/${author.did}/space.for-my.activity/3jzfcijpj2z2a", run.uri)
         assertEquals(day, run.day)
         assertEquals("Laufband", run.modeLabel)
@@ -64,13 +62,13 @@ class ActivityRecordsTest {
             "createdAt" to text("2026-12-08T07:01:00Z"), "distance" to text("5000.5"),
             "elapsedTime" to JsonPrimitive(1940), "polyline" to text("unused"),
         )
-        val run = requireNotNull(decodeRun(club, author, item(activity, value)))
+        val run = requireNotNull(decode(club, activity, value))
         assertEquals(day, run.day)
         assertEquals("Draußen", run.modeLabel)
         assertEquals(5001, run.meters)
         assertNull(run.activeSeconds)
         val old = ActivityRecord("old-key", null)
-        val previous = requireNotNull(decodeRun(club, author, item(old, old.encode(summary))))
+        val previous = requireNotNull(decode(club, old, old.encode(summary)))
         val ranking = rankWeek(listOf(run, run, previous), day).single()
         assertEquals(10001L, ranking.meters)
         assertEquals(2, ranking.runCount)
@@ -80,7 +78,7 @@ class ActivityRecordsTest {
     fun unrelatedOrMalformedRecordsDoNotScore() {
         val value = activity.encode(summary)
         fun modified(key: String, replacement: JsonPrimitive) =
-            decodeRun(club, author, item(activity, JsonObject(value + (key to replacement))))
+            decode(club, activity, JsonObject(value + (key to replacement)))
         assertNull(modified("sport", text("ride")))
         assertNull(modified("\$type", text("de.pheise.apps.laufklar.activity")))
         assertNull(modified("startedAt", text("2026-12-07T08:30:00Z")))
@@ -88,7 +86,7 @@ class ActivityRecordsTest {
         assertNull(modified("createdAt", text("yesterday")))
         assertNull(modified("movingTime", JsonPrimitive(21601)))
         assertNull(modified("movingTime", text("1500")))
-        assertNull(decodeRun(friends, author, item(activity.copy(key = "not-a-tid"), value)))
+        assertNull(decode(friends, activity.copy(key = "not-a-tid"), value))
         for (invalid in listOf(text("NaN"), text("-1"), text("3e2"), text("200000.01"), JsonPrimitive(5000))) {
             val run = requireNotNull(modified("distance", invalid))
             assertNull(run.meters)
@@ -105,40 +103,6 @@ class ActivityRecordsTest {
         assertEquals(stableKey("${author.did}/old"), publication.record.key)
         assertEquals("de.pheise.apps.laufklar.activity", publication.record.collection)
         assertEquals(publication, Publication.restore(author, publication.toJson()))
-    }
-
-    @Test
-    fun signedReadFindsBothFormatsAcrossPagesInOneSpace() {
-        val old = ActivityRecord("older", null)
-        val queries = CopyOnWriteArrayList<String>()
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/xrpc/com.atproto.space.listRecords") { exchange ->
-            val query = exchange.requestURI.rawQuery
-            queries += query
-            val response = if ("cursor=more" in query) {
-                obj("records" to JsonArray(listOf(item(old, old.encode(summary)))))
-            } else {
-                obj("records" to JsonArray(listOf(item(activity, activity.encode(summary)))), "cursor" to text("more"))
-            }
-            val body = response.toString().encodeToByteArray()
-            val signed = exchange.requestHeaders.containsKey("Signature")
-            exchange.sendResponseHeaders(if (signed) 200 else 401, body.size.toLong())
-            exchange.responseBody.use { it.write(body) }
-        }
-        server.start()
-        try {
-            val key = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
-            val credential = SpaceCredential(friends, "http://127.0.0.1:${server.address.port}", "test", key)
-            HttpClient(CIO).use { http ->
-                val items = runBlocking { SpaceTransport(http).records(credential, author.did) }
-                val runs = items.mapNotNull { decodeRun(friends, author, it) }
-                assertEquals(10000L, rankWeek(runs, day).single().meters)
-            }
-        } finally {
-            server.stop(0)
-        }
-        assertEquals(2, queries.size)
-        assertTrue(queries.all { "collection=" !in it && "space=" in it && "repo=" in it })
     }
 
     @Test

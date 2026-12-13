@@ -85,6 +85,7 @@ internal fun CommunityScreen(community: Community) {
                     placeholder = { Text("name.example") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
                 Text("Du kannst auch einen Bluesky-Handle oder ein anderes kompatibles Konto verwenden.", color = Muted)
+                Text("Leserechte gelten jeweils für den ganzen Space, auch wenn Laufklar nur einzelne Beiträge abruft.", color = Muted)
                 Button(enabled = handle.isNotBlank() && !state.busy, onClick = {
                     community.beginLogin(handle) { context.openCommunityUrl(it) }
                 }) { Text("Anmelden") }
@@ -115,7 +116,7 @@ internal fun CommunityScreen(community: Community) {
                 }
             }
             FriendsList(state, community)
-            if (state.feedEnabled) RankedRuns(state.runs, state.incomplete)
+            if (state.feedEnabled) RankedRuns(state.runs, state.feedStatus)
             if (state.shares.isNotEmpty()) {
                 CardBlock {
                     Text("Meine Freigaben", style = MaterialTheme.typography.titleMedium)
@@ -145,13 +146,8 @@ private fun LibraryCard(state: CommunityState, community: Community) {
         Text(checkNotNull(state.account).did, color = Muted)
         for (list in state.library) {
             Text(list.kind.label, style = MaterialTheme.typography.titleSmall)
-            when (list.page.status) {
-                LibraryStatus.DENIED -> Text("Zugriff verweigert. Erneut anmelden und Rechte prüfen.", color = Peach)
-                LibraryStatus.MISSING_SPACE -> Text("Persönlicher Space fehlt.", color = Muted)
-                LibraryStatus.UNAVAILABLE -> Text("Nicht verfügbar. Bitte erneut versuchen.", color = Peach)
-                LibraryStatus.PARTIAL -> Text("Unvollständig geladen.", color = Peach)
-                LibraryStatus.OK -> if (list.entries.isEmpty() && !list.page.hasMore) Text("Keine Einträge", color = Muted)
-            }
+            ReadStatus(list.page.status)
+            if (list.page.status == LibraryStatus.OK && list.entries.isEmpty() && !list.page.hasMore) Text("Keine Einträge", color = Muted)
             list.entries.forEach { Text(it, color = Muted) }
             if (list.page.hasMore) TextButton(enabled = !state.busy, onClick = { community.more(list) }) { Text("Weitere laden") }
         }
@@ -246,7 +242,9 @@ private fun ClubCard(club: ClubView, busy: Boolean, community: Community) {
     CardBlock {
         Text(club.name, style = MaterialTheme.typography.headlineSmall)
         Text(club.description, color = Muted)
+        if (club.access != ClubAccess.MEMBER) ReadStatus(club.status)
         when (club.access) {
+            ClubAccess.UNKNOWN -> Unit
             ClubAccess.SIGN_IN -> Text("Melde dich an, um den Beitritt anzufragen.", color = Muted)
             ClubAccess.VISITOR -> {
                 if (club.inviteOnly) Text("Dieser Club nimmt Mitglieder per Einladung auf.", color = Muted)
@@ -266,7 +264,7 @@ private fun ClubCard(club: ClubView, busy: Boolean, community: Community) {
             OutlinedButton(enabled = !busy, onClick = community::loadClub) { Text("Aktualisieren") }
         }
     }
-    if (club.access == ClubAccess.MEMBER) RankedRuns(club.runs, club.incomplete)
+    if (club.access == ClubAccess.MEMBER) RankedRuns(club.runs, club.status)
     if (leave) AlertDialog(
         onDismissRequest = { leave = false }, title = { Text("Club verlassen?") },
         text = { Text("Danach brauchst du einen neuen Beitritt, um die Rangliste und Clubbeiträge zu sehen.") },
@@ -276,7 +274,18 @@ private fun ClubCard(club: ClubView, busy: Boolean, community: Community) {
 }
 
 @Composable
-private fun RankedRuns(runs: List<SharedRun>, incomplete: Boolean) {
+private fun ReadStatus(status: LibraryStatus) {
+    when (status) {
+        LibraryStatus.DENIED -> Text("Zugriff verweigert. Anmeldung und Rechte prüfen.", color = Peach)
+        LibraryStatus.MISSING_SPACE -> Text("Space fehlt oder ist nicht sichtbar.", color = Muted)
+        LibraryStatus.UNAVAILABLE -> Text("Nicht verfügbar. Bitte erneut versuchen.", color = Peach)
+        LibraryStatus.PARTIAL -> Text("Unvollständig geladen.", color = Peach)
+        LibraryStatus.OK -> Unit
+    }
+}
+
+@Composable
+private fun RankedRuns(runs: List<SharedRun>, status: LibraryStatus) {
     var weekOffset by rememberSaveable { mutableIntStateOf(0) }
     val start = weekOf(LocalDate.now(communityZone)).minusWeeks(weekOffset.toLong())
     val end = start.plusDays(6)
@@ -289,8 +298,8 @@ private fun RankedRuns(runs: List<SharedRun>, incomplete: Boolean) {
             TextButton(onClick = { weekOffset++ }) { Text("Frühere Woche") }
             TextButton(enabled = weekOffset > 0, onClick = { weekOffset-- }) { Text("Später") }
         }
-        if (incomplete) Text("Der aktuelle Stand ist unvollständig.", color = Peach)
-        if (ranking.isEmpty() && !incomplete) Text("Für diese Woche gibt es keine Läufe mit Distanzangabe.", color = Muted)
+        ReadStatus(status)
+        if (ranking.isEmpty() && status == LibraryStatus.OK) Text("Für diese Woche gibt es keine Läufe mit Distanzangabe.", color = Muted)
         ranking.forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${row.rank}.", color = Lime)
@@ -302,7 +311,7 @@ private fun RankedRuns(runs: List<SharedRun>, incomplete: Boolean) {
     CardBlock {
         Text("Geteilte Läufe", style = MaterialTheme.typography.titleMedium)
         val weekly = runs.filter { weekOf(it.day) == start }
-        if (weekly.isEmpty() && !incomplete) Text("Für diese Woche gibt es noch keine Beiträge.", color = Muted)
+        if (weekly.isEmpty() && status == LibraryStatus.OK) Text("Für diese Woche gibt es noch keine Beiträge.", color = Muted)
         weekly.forEach {
             Column {
                 Text(it.author.handle)
