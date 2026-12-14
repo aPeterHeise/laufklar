@@ -143,7 +143,7 @@ class TreadmillCoachingTest {
         val coach = SessionCoach(plan.copy(pulseTarget = PulseTarget(108, 124, TargetSource.OBSERVED_EASY)), emptyList(), profile)
         val cues = (0..800).mapNotNull { t -> coach.update(at(full, t), start + t * 1000L) }
         assertTrue(cues.any { it.kind == CueKind.DISTANCE && it.text.contains("Puls 135") })
-        assertTrue(cues.all { it.kind == CueKind.START || it.kind == CueKind.DISTANCE })
+        assertEquals(1, cues.count { it.kind == CueKind.TASK && it.text.contains("freiwillig") })
         assertFalse(cues.first().text.contains("Richtwert"))
         assertTrue(coach.finish(full).missionAttempts.isEmpty())
     }
@@ -155,7 +155,7 @@ class TreadmillCoachingTest {
         val coach = SessionCoach(plan, emptyList(), profile)
         val cues = (0..400).mapNotNull { t -> coach.update(at(full, t), start + t * 1000L) }
         assertNotNull(coach.snapshot(at(full, 400)).sessionPlan?.pulseTarget)
-        assertTrue(cues.all { it.kind == CueKind.START || it.kind == CueKind.DISTANCE })
+        assertEquals(1, cues.count { it.kind == CueKind.TASK && it.text.contains("freiwillig") })
 
         val high = trace(hr = profile.bounds[4])
         val monitor = SessionCoach(plan, emptyList(), profile)
@@ -225,5 +225,74 @@ class TreadmillCoachingTest {
         assertNull(Grade.outdoor(points.dropLast(1), last.copy(segment = 1)))
         assertNull(Grade.outdoor(points.dropLast(1), last.copy(altitude = null)))
         assertEquals(last, Codec.run(Codec.run(trace().copy(points = listOf(last)))).points.single())
+    }
+
+    @Test fun liveRankRequiresTenMinutesAndOneKilometreAndRewardsPaceWithoutLosingDistance() {
+        val fast = trace(pace = 360.0)
+        val slow = trace(start - AdaptiveTrainer.DAY, pace = 450.0)
+        val longer = trace(start - 2 * AdaptiveTrainer.DAY, pace = 305.0)
+        val past = listOf(slow, longer, slow, fast, slow.copy(id = "out", mode = RunMode.OUTDOOR))
+        val field = BeltBenchmark(fast, past)
+        assertNull(field.compare(at(fast, 300)).rank)
+        assertNull(field.compare(at(fast, 600).copy(correctedMeters = 999.0)).rank)
+        val standing = field.compare(fast)
+        assertEquals(2, standing.rank)
+        assertEquals(3, standing.total)
+        assertEquals(222, standing.points)
+        assertEquals(159, standing.previousPoints)
+        assertEquals(100, field.leadMeters(at(fast, 180)))
+    }
+
+    @Test fun efficiencyWeightsTimeNotSampleCountAndRejectsLargeGaps() {
+        val full = trace(pace = 400.0).copy(correctedMeters = 2000.0)
+        val sparse = full.pulses.filter { it.elapsed < 400 || it.elapsed % 5 == 0.0 }
+            .map { it.copy(bpm = if (it.elapsed < 400) 120 else 180) }
+        // 800 + 1200 beats over 2000 metres
+        assertEquals(100, full.copy(pulses = sparse).metersPerHundredBeats())
+        assertNull(full.copy(pulses = sparse.take(300)).metersPerHundredBeats())
+        assertNull(full.copy(pulses = emptyList()).metersPerHundredBeats())
+    }
+
+    @Test fun freeRunOffersTwoOptionalTasksAndSpeaksTheLeadAtEqualTime() {
+        val full = trace(pace = 360.0)
+        val past = listOf(trace(start - AdaptiveTrainer.DAY, pace = 450.0))
+        val plan = WorkoutPlanning(profile, past, RunMode.TREADMILL, Readiness.READY, start, BeltIntent.FREE)
+            .preview(Workout.EASY, null, false).copy(pulseTarget = null)
+        val coach = SessionCoach(plan, past, profile)
+        fun tick(t: Int) = coach.update(at(full, t), start + t * 1000L)
+        val firstCues = (0..300).mapNotNull(::tick)
+        assertTrue(firstCues.any { it.text.contains("100 Meter weiter") })
+        val run = at(full, 300)
+        val offer = requireNotNull(coach.snapshot(run).beltOffer)
+        assertEquals(MissionId.M02, offer.mission)
+        assertTrue(coach.snapshot(run).missionAttempts.isEmpty())
+        assertNotNull(coach.startBeltOffer(run, start + 300_000, offer))
+        (301..610).forEach { tick(it) }
+        val followUp = coach.snapshot(at(full, 610))
+        assertEquals(MissionState.SUCCEEDED, followUp.missionAttempts.single().state)
+        assertNotEquals(offer.mission, requireNotNull(followUp.beltOffer).mission)
+        coach.skip(followUp)
+        (611..800).forEach { tick(it) }
+        assertNull(coach.snapshot(full).beltOffer)
+    }
+
+    @Test fun goodbyeComparesPointsAndLimitsTempoReminderToLongRunsWithoutDates() {
+        val past = listOf(trace(start - AdaptiveTrainer.DAY, pace = 450.0))
+        val full = trace(pace = 360.0)
+        fun summary(run: Run) = SummaryBuilder.build(run, past, profile.copy(intensityReady = true))
+        val result = summary(full)
+        assertTrue(result.audio.contains("63 Punkte mehr als beim letzten Laufbandlauf"))
+        assertFalse(result.audio.contains("Minuten"))
+        assertFalse(result.audio.contains("48 Stunden"))
+        assertFalse(result.next.contains("48 Stunden"))
+        val shortRun = summary(at(full, 120).copy(ended = start + 120_000))
+        assertFalse(shortRun.audio.contains("48 Stunden"))
+        assertFalse(shortRun.audio.contains("Punkte weniger"))
+        assertFalse(summary(full.copy(activeSeconds = 1799.0)).audio.contains("48 Stunden"))
+        val longRun = summary(full.copy(activeSeconds = 1800.0, ended = start + 1_800_000))
+        assertTrue(longRun.audio.contains("48 Stunden"))
+        assertTrue(longRun.audio.contains("Tempoeinheit"))
+        assertFalse(longRun.audio.contains("Uhr"))
+        assertFalse(longRun.audio.contains("Frühestens"))
     }
 }
