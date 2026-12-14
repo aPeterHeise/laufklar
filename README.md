@@ -4,7 +4,7 @@ Laufklar ist eine native Android-App für Outdoor-Läufe und Laufband mit Blueto
 
 ## Installieren
 
-Laufklar benötigt Android 14 oder neuer. Öffentliche Vorschau-APKs mit SHA-256-Prüfsumme findest du unter [GitHub Releases](https://github.com/aPeterHeise/laufklar/releases). Eingeladene Tester erhalten die Community-Version **0.1.22** über [Firebase App Distribution](https://appdistribution.firebase.google.com/). Installiere Updates über die bestehende App, damit der lokale Verlauf erhalten bleibt.
+Laufklar benötigt Android 14 oder neuer. Öffentliche Vorschau-APKs mit SHA-256-Prüfsumme findest du unter [GitHub Releases](https://github.com/aPeterHeise/laufklar/releases). Eingeladene Tester erhalten die Community-Version **0.1.23** über [Firebase App Distribution](https://appdistribution.firebase.google.com/). Installiere Updates über die bestehende App, damit der lokale Verlauf erhalten bleibt.
 
 1. In **Google Health → Verbindungen → Fitbit Air → Herzfrequenz teilen → Starten** die Übertragung aktivieren.
 2. In Laufklar **Pulssensor verbinden**, Bluetooth-Freigaben erteilen, das Air auswählen und gegebenenfalls die Android-Pairingabfrage bestätigen. Warten, bis Live-Puls erscheint.

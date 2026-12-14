@@ -3,8 +3,11 @@ package de.laufklar.app.community
 import android.content.Context
 import de.laufklar.app.Vault
 import de.pheise.vibemarket.LibraryStatus
+import de.pheise.vibemarket.MembershipResult
+import de.pheise.vibemarket.MembershipState
 import de.pheise.vibemarket.SharedSpaceSession
 import de.pheise.vibemarket.VibeError
+import de.pheise.vibemarket.group
 import io.github.kikin81.atproto.runtime.XrpcClient
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
@@ -89,6 +92,7 @@ internal class Community(context: Context) {
     private val mutable = MutableStateFlow(CommunityState())
     val state = mutable.asStateFlow()
     private var requestedClub = false
+    private var clubCleanup = false
 
     init {
         perform { auth.account()?.let { restore(it) } }
@@ -107,6 +111,7 @@ internal class Community(context: Context) {
         reader?.close()
         reader = null
         requestedClub = false
+        clubCleanup = false
         mutable.value = CommunityState(busy = true, inviteHandle = mutable.value.inviteHandle)
     }
 
@@ -131,47 +136,45 @@ internal class Community(context: Context) {
 
     fun loadClub() = perform {
         mutable.update { it.copy(club = guestClub()) }
-        val profile = try {
-            protocol.clubProfile(munich)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            ClubView(munich, status = LibraryStatus.UNAVAILABLE)
-        }
+        val profile = protocol.clubProfile(munich)
         mutable.update { it.copy(club = profile) }
-        mutable.value.account?.let { refreshClub(it) }
+        if (mutable.value.account != null) refreshClub()
     }
 
+    private suspend fun club() = shared().group(munich.did, SocialSchema.groupHost)
+
     fun requestClub() = perform {
-        val account = account()
-        val access = protocol.requestJoin(auth.client(), munich)
+        val result = club().requestJoin()
+        result.checkSuccess()
         requestedClub = true
-        save(account)
-        mutable.update { it.copy(club = it.club.copy(access = access)) }
+        save(account())
+        mutable.update { it.copy(club = it.club.copy(access = result.access(requestedClub), status = result.status)) }
     }
 
     fun confirmClub() = perform {
-        val account = account()
-        protocol.confirmClub(auth.client(), account, munich)
+        club().confirm().checkSuccess()
         requestedClub = false
-        save(account)
-        refreshClub(account)
+        save(account())
+        refreshClub()
     }
 
     fun cancelClub() = perform {
-        val account = account()
-        protocol.cancelClub(auth.client(), munich)
+        club().cancelJoinRequest().checkSuccess("JoinRequestNotFound")
         requestedClub = false
-        save(account)
-        refreshClub(account)
+        save(account())
+        refreshClub()
     }
 
     fun leaveClub() = perform {
-        val account = account()
-        protocol.leaveClub(auth.client(), account, munich)
+        val group = club()
+        val result = if (clubCleanup) group.removeConfirmation() else group.leave()
+        if (result.state != MembershipState.CLEANUP_REQUIRED) result.checkSuccess()
+        clubCleanup = result.state == MembershipState.CLEANUP_REQUIRED && result.errorCode != "RecordNotFound"
         requestedClub = false
-        mutable.update { it.copy(club = guestClub().copy(access = ClubAccess.VISITOR)) }
-        save(account)
+        save(account())
+        val access = if (clubCleanup) ClubAccess.CLEANUP else ClubAccess.VISITOR
+        mutable.update { it.copy(club = guestClub().copy(access = access,
+            status = if (clubCleanup) result.status else LibraryStatus.OK)) }
     }
 
     private suspend fun sdk() = auth.runningLibrary(account())
@@ -277,7 +280,7 @@ internal class Community(context: Context) {
     }
 
     private suspend fun shareTo(owner: Account, runId: String, summary: SharedSummary, targets: Set<ShareTarget>) {
-        require(ShareTarget.MUNICH !in targets || protocol.clubAccess(shared(), owner, munich, requestedClub).first == ClubAccess.MEMBER) {
+        require(ShareTarget.MUNICH !in targets || (!clubCleanup && club().status().access(requestedClub) == ClubAccess.MEMBER)) {
             "Bestätige erst deine Mitgliedschaft in Läufer München."
         }
         if (ShareTarget.FRIENDS in targets) ensureFeed(auth.client(), owner)
@@ -342,11 +345,11 @@ internal class Community(context: Context) {
             feedStatus = if (inbox.status == LibraryStatus.OK) runs.status else inbox.status) }
     }
 
-    private suspend fun refreshClub(owner: Account) {
+    private suspend fun refreshClub() {
         mutable.update { it.copy(club = it.club.copy(runs = emptyList(), access = ClubAccess.UNKNOWN, status = LibraryStatus.UNAVAILABLE)) }
-        val session = shared()
-        val (access, status) = protocol.clubAccess(session, owner, munich, requestedClub)
-        val runs = if (access == ClubAccess.MEMBER) protocol.clubRuns(session, munich) else Snapshot(emptyList(), status)
+        val membership = club().status()
+        val access = if (clubCleanup) ClubAccess.CLEANUP else membership.access(requestedClub)
+        val runs = if (access == ClubAccess.MEMBER) protocol.clubRuns(shared(), munich) else Snapshot(emptyList(), membership.status)
         mutable.update { it.copy(club = it.club.copy(access = access, status = runs.status,
             runs = runs.entries.sortedByDescending(SharedRun::day))) }
     }
@@ -435,6 +438,7 @@ internal class Community(context: Context) {
     private suspend fun restore(account: Account) {
         val saved = withContext(Dispatchers.IO) { vault.read(stateKey(account)) } ?: JSONObject()
         requestedClub = saved.optBoolean("requestedClub")
+        clubCleanup = saved.optBoolean("clubCleanup")
         val friends = saved.optJSONArray("friends").objects().map {
             Friend(Account(it.getString("did"), it.getString("handle")), it.getString("requestId"), Friendship.valueOf(it.getString("status")))
         }
@@ -450,19 +454,41 @@ internal class Community(context: Context) {
             JSONObject().put("did", it.account.did).put("handle", it.account.handle).put("requestId", it.requestId).put("status", it.status.name)
         }
         val shares = current.shares.map(Publication::toJson)
-        val json = JSONObject().put("feedEnabled", current.feedEnabled).put("friends", JSONArray(friends)).put("shares", JSONArray(shares)).put("requestedClub", requestedClub)
+        val json = JSONObject().put("feedEnabled", current.feedEnabled).put("friends", JSONArray(friends)).put("shares", JSONArray(shares)).put("requestedClub", requestedClub).put("clubCleanup", clubCleanup)
         withContext(Dispatchers.IO) { vault.write(stateKey(account), json) }
     }
 }
 
 private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else List(length()) { getJSONObject(it) }
 
+internal fun MembershipResult.access(requested: Boolean): ClubAccess = when (status) {
+    LibraryStatus.PARTIAL, LibraryStatus.UNAVAILABLE -> ClubAccess.UNKNOWN
+    LibraryStatus.DENIED, LibraryStatus.MISSING_SPACE -> if (requested) ClubAccess.PENDING else ClubAccess.VISITOR
+    LibraryStatus.OK -> when (state) {
+        MembershipState.CONFIRMED -> ClubAccess.MEMBER
+        MembershipState.NEEDS_CONFIRMATION -> ClubAccess.CONFIRM
+        MembershipState.REQUEST_PENDING -> ClubAccess.PENDING
+        MembershipState.NOT_MEMBER -> if (requested) ClubAccess.PENDING else ClubAccess.VISITOR
+        else -> ClubAccess.UNKNOWN
+    }
+}
+
+private fun MembershipResult.checkSuccess(ignoredCode: String? = null) {
+    if (status != LibraryStatus.OK && (ignoredCode == null || errorCode != ignoredCode)) {
+        throw VibeError(when (status) {
+            LibraryStatus.DENIED -> 403
+            LibraryStatus.MISSING_SPACE -> 404
+            else -> 503
+        }, errorCode ?: status.name)
+    }
+}
+
 private fun communityError(error: Exception): String = when {
+    (error is VibeError && error.code == "JoinClosed") || error.hasError("JoinClosed") -> "Für diesen Club brauchst du eine Einladung."
     error is VibeError && error.status in setOf(401, 403) ->
         "Zugriff verweigert. Bitte neu anmelden und Berechtigungen prüfen."
     error is VibeError -> "Dienst nicht verfügbar. Bitte Space und Anbieter prüfen."
     error.hasError("SpaceNotFound") -> "Der Space ist noch nicht verfügbar oder du hast keinen Zugriff. Bitte aktualisieren."
-    error.hasError("JoinClosed") -> "Für diesen Club brauchst du eine Einladung."
     error.hasError("InvalidToken", "ExpiredToken", "AuthRequired") -> "Die Anmeldung ist abgelaufen. Bitte erneut anmelden."
     error.hasError("InvalidRequest", "LexiconNotFound", "InvalidScope") -> "Der Kontoserver unterstützt diese Community-Aktion noch nicht. Bitte später erneut versuchen."
     error is IllegalArgumentException -> error.message?.takeIf { it in setOf(

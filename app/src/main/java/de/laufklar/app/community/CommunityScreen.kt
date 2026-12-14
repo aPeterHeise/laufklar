@@ -246,9 +246,14 @@ private fun ClubCard(club: ClubView, busy: Boolean, community: Community) {
         when (club.access) {
             ClubAccess.UNKNOWN -> Unit
             ClubAccess.SIGN_IN -> Text("Melde dich an, um den Beitritt anzufragen.", color = Muted)
-            ClubAccess.VISITOR -> {
-                if (club.inviteOnly) Text("Dieser Club nimmt Mitglieder per Einladung auf.", color = Muted)
-                else Button(enabled = !busy, onClick = community::requestClub) { Text("Beitritt anfragen") }
+            ClubAccess.VISITOR -> when (club.joinPolicy) {
+                "open", "approval" -> Button(enabled = !busy, onClick = community::requestClub) { Text("Beitritt anfragen") }
+                "invite" -> Text("Dieser Club nimmt Mitglieder per Einladung auf.", color = Muted)
+                else -> Text("Die Beitrittsregeln sind derzeit nicht verfügbar.", color = Muted)
+            }
+            ClubAccess.CLEANUP -> {
+                Text("Du bist ausgetreten. Die Bestätigung in deinem Konto muss noch entfernt werden.", color = Muted)
+                TextButton(enabled = !busy, onClick = community::leaveClub) { Text("Bestätigung entfernen") }
             }
             ClubAccess.PENDING -> {
                 Text("Deine Beitrittsanfrage wartet auf Freigabe.", color = Muted)

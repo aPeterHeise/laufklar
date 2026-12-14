@@ -47,7 +47,7 @@ internal enum class Friendship { OUTGOING, INCOMING, ACCEPTING, FRIEND, REMOVING
 
 internal data class Friend(val account: Account, val requestId: String, val status: Friendship)
 
-internal enum class ClubAccess { SIGN_IN, UNKNOWN, VISITOR, PENDING, CONFIRM, MEMBER }
+internal enum class ClubAccess { SIGN_IN, UNKNOWN, VISITOR, PENDING, CONFIRM, MEMBER, CLEANUP }
 
 internal data class ClubView(
     val club: CommunityClub,
@@ -56,7 +56,7 @@ internal data class ClubView(
     val access: ClubAccess = ClubAccess.SIGN_IN,
     val runs: List<SharedRun> = emptyList(),
     val status: LibraryStatus = LibraryStatus.OK,
-    val inviteOnly: Boolean = false,
+    val joinPolicy: String? = null,
 )
 
 internal data class SharedRun(
