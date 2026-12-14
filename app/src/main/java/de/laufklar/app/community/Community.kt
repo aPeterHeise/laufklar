@@ -2,6 +2,8 @@ package de.laufklar.app.community
 
 import android.content.Context
 import de.laufklar.app.Vault
+import de.pheise.vibemarket.LibraryStatus
+import de.pheise.vibemarket.SharedSpaceSession
 import de.pheise.vibemarket.VibeError
 import io.github.kikin81.atproto.runtime.XrpcClient
 import io.ktor.client.HttpClient
@@ -30,7 +32,7 @@ internal data class CommunityState(
     val account: Account? = null,
     val friends: List<Friend> = emptyList(),
     val runs: List<SharedRun> = emptyList(),
-    val incomplete: Boolean = false,
+    val feedStatus: LibraryStatus = LibraryStatus.OK,
     val club: ClubView = ClubView(munich),
     val shares: List<Publication> = emptyList(),
     val message: String? = null,
@@ -98,16 +100,24 @@ internal class Community(context: Context) {
         openBrowser(auth.begin(normalized))
     }
 
-    fun completeLogin(url: String) = perform(accountBound = false) {
-        val account = auth.complete(url)
+    private var reader: SharedSpaceSession? = null
+    private suspend fun shared() = reader ?: sdk().sharedSpaces(SocialSchema.trustedOrigins).also { reader = it }
+
+    private fun clearSession() {
+        reader?.close()
+        reader = null
+        requestedClub = false
         mutable.value = CommunityState(busy = true, inviteHandle = mutable.value.inviteHandle)
-        restore(account)
+    }
+
+    fun completeLogin(url: String) = perform(accountBound = false) {
+        clearSession()
+        restore(auth.complete(url))
         refreshAccount()
     }
 
     fun logout() = perform {
-        mutable.value = CommunityState(loading = false, busy = true, club = guestClub())
-        requestedClub = false
+        clearSession()
         auth.logout()
     }
 
@@ -120,14 +130,16 @@ internal class Community(context: Context) {
     fun refresh() = perform { refreshAccount() }
 
     fun loadClub() = perform {
-        try {
-            val profile = protocol.clubProfile(munich)
-            mutable.update { it.copy(club = profile) }
-        } catch (_: io.github.kikin81.atproto.runtime.XrpcError) {
-            mutable.update { it.copy(club = guestClub().copy(incomplete = true)) }
+        mutable.update { it.copy(club = guestClub()) }
+        val profile = try {
+            protocol.clubProfile(munich)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            ClubView(munich, status = LibraryStatus.UNAVAILABLE)
         }
-        val account = mutable.value.account
-        if (account != null) refreshClub(account)
+        mutable.update { it.copy(club = profile) }
+        mutable.value.account?.let { refreshClub(it) }
     }
 
     fun requestClub() = perform {
@@ -261,12 +273,14 @@ internal class Community(context: Context) {
     }
 
     fun share(runId: String, summary: SharedSummary, targets: Set<ShareTarget>) = perform {
-        val owner = account()
-        val client = auth.client()
-        require(ShareTarget.MUNICH !in targets || protocol.clubAccess(client, owner, munich, requestedClub) == ClubAccess.MEMBER) {
+        shareTo(account(), runId, summary, targets)
+    }
+
+    private suspend fun shareTo(owner: Account, runId: String, summary: SharedSummary, targets: Set<ShareTarget>) {
+        require(ShareTarget.MUNICH !in targets || protocol.clubAccess(shared(), owner, munich, requestedClub).first == ClubAccess.MEMBER) {
             "Bestätige erst deine Mitgliedschaft in Läufer München."
         }
-        if (ShareTarget.FRIENDS in targets) ensureFeed(client, owner)
+        if (ShareTarget.FRIENDS in targets) ensureFeed(auth.client(), owner)
         for (target in targets) {
             val existing = mutable.value.shares.find { it.runId == runId && it.target == target }
             val publication = existing?.copy(state = Delivery.SHARING, summary = summary)
@@ -287,14 +301,16 @@ internal class Community(context: Context) {
     }
 
     fun retry(publication: Publication) = perform {
-        if (publication in mutable.value.shares) sendPublication(account(), publication)
+        if (publication !in mutable.value.shares) return@perform
+        if (publication.state == Delivery.SHARING) shareTo(account(), publication.runId, publication.summary, setOf(publication.target))
+        else if (publication.state == Delivery.WITHDRAWING) sendPublication(account(), publication)
     }
 
     private fun perform(accountBound: Boolean = true, action: suspend () -> Unit) {
-        val expectedDid = mutable.value.account?.did
+        val expectedAccount = mutable.value.account
         scope.launch {
             operations.withLock {
-                if (accountBound && expectedDid != mutable.value.account?.did) return@withLock
+                if (accountBound && expectedAccount !== mutable.value.account) return@withLock
                 mutable.update { it.copy(busy = true, message = null) }
                 try {
                     action()
@@ -311,33 +327,28 @@ internal class Community(context: Context) {
 
     private suspend fun refreshAccount() {
         val owner = mutable.value.account ?: return
+        mutable.update { it.copy(runs = emptyList(), feedStatus = LibraryStatus.UNAVAILABLE) }
         loadLibrary()
         if (mutable.value.feedEnabled) refreshFeed(owner)
     }
 
     private suspend fun refreshFeed(owner: Account) {
-        mutable.update { it.copy(runs = emptyList(), incomplete = true) }
-        val client = auth.client()
-        val inbox = protocol.friendEvents(client, owner)
+        mutable.update { it.copy(runs = emptyList(), feedStatus = LibraryStatus.UNAVAILABLE) }
+        val session = shared()
+        val inbox = protocol.friendEvents(session, owner)
         for (event in inbox.entries.sortedBy { it.createdAt }) reconcile(owner, event)
-        val friends = mutable.value.friends
-        val runs = protocol.friendRuns(client, owner, friends)
-        mutable.update { it.copy(runs = runs.entries.sortedByDescending(SharedRun::day), incomplete = runs.incomplete || inbox.incomplete) }
+        val runs = protocol.friendRuns(session, owner, mutable.value.friends)
+        mutable.update { it.copy(runs = runs.entries.sortedByDescending(SharedRun::day),
+            feedStatus = if (inbox.status == LibraryStatus.OK) runs.status else inbox.status) }
     }
 
     private suspend fun refreshClub(owner: Account) {
-        val client = auth.client()
-        mutable.update { it.copy(club = it.club.copy(runs = emptyList(), access = ClubAccess.VISITOR)) }
-        val access = protocol.clubAccess(client, owner, munich, requestedClub)
-        mutable.update { it.copy(club = it.club.copy(access = access)) }
-        if (access != ClubAccess.MEMBER) return
-        try {
-            val runs = protocol.clubRuns(client, munich)
-            mutable.update { it.copy(club = it.club.copy(runs = runs.entries.sortedByDescending(SharedRun::day), incomplete = runs.incomplete)) }
-        } catch (e: io.github.kikin81.atproto.runtime.XrpcError) {
-            if (!e.hasError("SpaceNotFound", "AccountNotAuthorized", "RecordNotFound")) throw e
-            mutable.update { it.copy(club = it.club.copy(incomplete = true)) }
-        }
+        mutable.update { it.copy(club = it.club.copy(runs = emptyList(), access = ClubAccess.UNKNOWN, status = LibraryStatus.UNAVAILABLE)) }
+        val session = shared()
+        val (access, status) = protocol.clubAccess(session, owner, munich, requestedClub)
+        val runs = if (access == ClubAccess.MEMBER) protocol.clubRuns(session, munich) else Snapshot(emptyList(), status)
+        mutable.update { it.copy(club = it.club.copy(access = access, status = runs.status,
+            runs = runs.entries.sortedByDescending(SharedRun::day))) }
     }
 
     private suspend fun reconcile(owner: Account, event: FriendEvent) {
@@ -405,9 +416,6 @@ internal class Community(context: Context) {
             mutable.update { it.copy(shares = it.shares.filterNot { stored -> stored.runId == publication.runId && stored.target == publication.target }) }
             save(owner)
         } else {
-            if (publication.target == ShareTarget.MUNICH) {
-                require(protocol.clubAccess(client, owner, munich, requestedClub) == ClubAccess.MEMBER)
-            }
             protocol.share(client, owner, address, publication.record, publication.summary)
             updatePublication(owner, publication.copy(state = Delivery.SHARED))
         }
@@ -421,7 +429,7 @@ internal class Community(context: Context) {
     }
 
     private fun account() = checkNotNull(mutable.value.account) { "Bitte zuerst anmelden." }
-    private fun guestClub() = mutable.value.club.copy(access = ClubAccess.SIGN_IN, runs = emptyList())
+    private fun guestClub() = mutable.value.club.copy(access = ClubAccess.SIGN_IN, runs = emptyList(), status = LibraryStatus.OK)
     private fun stateKey(account: Account) = "community-${stableKey(account.did)}"
 
     private suspend fun restore(account: Account) {
