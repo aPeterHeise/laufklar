@@ -243,6 +243,41 @@ class TreadmillCoachingTest {
         assertEquals(100, field.leadMeters(at(fast, 180)))
     }
 
+    @Test fun liveGoalsCountDownToTheNextTwoDistinctScoresAndRespectSharedRanks() {
+        val full = trace(pace = 360.0)
+        val live = at(full, 720)
+        val past = listOf(210, 230, 220, 210, 200).mapIndexed { index, score ->
+            trace(start - (index + 1) * AdaptiveTrainer.DAY)
+                .copy(correctedMeters = score * 10.0, activeSeconds = score * 3.6)
+        }
+        val field = BeltBenchmark(live, past)
+        val today = field.compare(live, 10.0)
+        assertEquals(5, today.rank)
+        assertEquals(listOf(BeltGoal(3, 210, 95), BeltGoal(2, 220, 195)), today.goals)
+        assertEquals(45, field.compare(at(full, 738), 10.0).goals.first().meters)
+        val tied = field.compare(at(full, 756), 10.0)
+        assertEquals(3, tied.rank)
+        assertEquals(listOf(2, 1), tied.goals.map { it.rank })
+        assertEquals(1, field.compare(at(full, 792), 10.0).goals.single().rank)
+        assertTrue(field.compare(live.copy(meters = 2300.0, activeSeconds = 828.0), 10.0).goals.isEmpty())
+        assertTrue(field.compare(at(full, 599), 10.0).goals.isEmpty())
+        assertTrue(field.compare(full, 10.0).goals.isEmpty())
+        assertTrue(BeltBenchmark(live, emptyList()).compare(live, 10.0).goals.isEmpty())
+    }
+
+    @Test fun projectedMetersUseTheNewBeltSpeedAndTheWholeRunsAverage() {
+        val live = at(trace(pace = 360.0), 720)
+        val field = BeltBenchmark(live, listOf(trace(start - AdaptiveTrainer.DAY, pace = 360.0)))
+        for (speed in listOf(0.0, Double.NaN)) assertNull(field.compare(live, speed).goals.single().meters)
+        for (speed in listOf(3.0, 7.5, 10.0, 14.0, 25.0)) {
+            val meters = requireNotNull(field.compare(live, speed).goals.single().meters)
+            fun projectedRank(extra: Int) = field.compare(live.copy(meters = live.distance + extra,
+                activeSeconds = live.activeSeconds + extra * 3.6 / speed)).rank
+            assertEquals(2, projectedRank(meters - 1))
+            assertEquals(1, projectedRank(meters))
+        }
+    }
+
     @Test fun efficiencyWeightsTimeNotSampleCountAndRejectsLargeGaps() {
         val full = trace(pace = 400.0).copy(correctedMeters = 2000.0)
         val sparse = full.pulses.filter { it.elapsed < 400 || it.elapsed % 5 == 0.0 }
@@ -274,6 +309,37 @@ class TreadmillCoachingTest {
         coach.skip(followUp)
         (611..800).forEach { tick(it) }
         assertNull(coach.snapshot(full).beltOffer)
+    }
+
+    @Test fun decliningTheFirstFreeTaskLeavesOneDifferentOfferAfterTwoActiveMinutes() {
+        val full = trace()
+        val plan = WorkoutPlanning(profile, emptyList(), RunMode.TREADMILL, Readiness.READY, start, BeltIntent.FREE)
+            .preview(Workout.EASY, null, false).copy(pulseTarget = PulseTarget(110, 125, TargetSource.OBSERVED_EASY))
+        for (withPulse in listOf(false, true)) {
+            val coach = SessionCoach(plan, emptyList(), profile)
+            fun run(t: Int) = at(full, t).let { if (withPulse) it else it.copy(pulses = emptyList()) }
+            fun tick(t: Int) = coach.update(run(t), start + t * 1000L)
+            (0..300).forEach { tick(it) }
+            val first = requireNotNull(coach.snapshot(run(300)).beltOffer)
+            assertEquals(MissionId.M02, first.mission)
+            assertEquals(CueKind.SKIP, coach.skip(run(300))?.kind)
+            assertNull(coach.snapshot(run(300)).beltOffer)
+            assertNull(coach.skip(run(300)))
+            (301..419).forEach { tick(it) }
+            assertNull(coach.snapshot(run(419)).beltOffer)
+            assertEquals(CueKind.TASK, tick(420)?.kind)
+            val second = requireNotNull(coach.snapshot(run(420)).beltOffer)
+            assertEquals(if (withPulse) MissionId.M03 else MissionId.M04, second.mission)
+            assertTrue(coach.snapshot(run(420)).missionAttempts.isEmpty())
+            assertNull(coach.startBeltOffer(run(420), start + 420_000, first))
+            if (withPulse) assertNotNull(coach.startBeltOffer(run(420), start + 420_000, second))
+            else assertEquals(CueKind.SKIP, coach.skip(run(420))?.kind)
+            (421..800).forEach { tick(it) }
+            val result = coach.snapshot(run(800))
+            assertNull(result.beltOffer)
+            assertEquals(if (withPulse) 1 else 0, result.missionAttempts.size)
+            assertEquals(2, result.coachEvents.count { it.text.startsWith("Neue freiwillige Aufgabe") })
+        }
     }
 
     @Test fun goodbyeComparesPointsAndLimitsTempoReminderToLongRunsWithoutDates() {

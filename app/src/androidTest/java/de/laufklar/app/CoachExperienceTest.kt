@@ -73,7 +73,8 @@ class CoachExperienceTest {
             meters = 1200 * speed, zoneBounds = profile.bounds,
             motion = (0..1200).map { Motion(start + it * 1000L, it.toDouble(), it * speed, speed, 0.0) },
             pulses = (0..1200).map { Pulse(start + it * 1000L, it.toDouble(), 135) })
-        val history = listOf(trace(now - 86_400_000, 2.4), trace(now - 172_800_000, 3.0))
+        val history = listOf(trace(now - 86_400_000, 2.4), trace(now - 172_800_000, 3.0),
+            trace(now - 259_200_000, 2.6))
         val session = WorkoutPlanning(profile, history, RunMode.TREADMILL, Readiness.READY, now, BeltIntent.FREE)
             .preview(Workout.EASY, null, false)
         val run = trace(now - 1200_000, 2.5).copy(ended = null, sessionPlan = session,
@@ -82,9 +83,19 @@ class CoachExperienceTest {
             it.setContent { MaterialTheme { ActiveScreen(ActiveRunSnapshot(run, RunPhase.Recording), profile, history) {} } }
         }
         compose.onNodeWithText("Vergleich").performClick()
-        compose.onNodeWithText("PLATZ 2 VON 3").assertIsDisplayed()
+        compose.onNodeWithText("PLATZ 3 VON 4").assertIsDisplayed()
+        compose.onNodeWithText("Noch 17 Punkte bis Platz 2").assertIsDisplayed()
+        val oldSpeed = Live.beltSpeed.value
+        try {
+            compose.runOnUiThread { Live.beltSpeed.value = 9.0 }
+            compose.onNodeWithText("Noch ca. 179 m bis Platz 2").assertIsDisplayed()
+            compose.onNodeWithText("Noch ca. 938 m bis Platz 1").assertIsDisplayed()
+        } finally {
+            compose.runOnUiThread { Live.beltSpeed.value = oldSpeed }
+        }
         compose.onNodeWithText("120 m voraus", substring = true).assertIsDisplayed()
         compose.onNodeWithText("111 m pro 100 Herzschläge", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Überspringen").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Rhythmus halten").performScrollTo().performClick()
         compose.onNodeWithText("Starten").assertIsDisplayed()
         compose.onNodeWithText("Drei Minuten bei ungefähr 9,0 km/h.", substring = true).assertIsDisplayed()
