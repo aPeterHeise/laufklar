@@ -174,7 +174,7 @@ fun TreadmillMetrics(run: Run, hr: Int?, speed: Double, history: List<Run>) {
                 } else if (page == 1) {
                     PulseDial(hr, run.zoneBounds, run.meters)
                 } else {
-                    PersonalBenchmark(run, history)
+                    PersonalBenchmark(run, history, speed)
                 }
             }
         }
@@ -182,9 +182,9 @@ fun TreadmillMetrics(run: Run, hr: Int?, speed: Double, history: List<Run>) {
 }
 
 @Composable
-internal fun PersonalBenchmark(run: Run, history: List<Run>) {
+internal fun PersonalBenchmark(run: Run, history: List<Run>, speedKmh: Double = 0.0) {
     val field = remember(run.id, history) { BeltBenchmark(run, history) }
-    val result = field.compare(run)
+    val result = field.compare(run, speedKmh)
     val lead = if (run.ended == null) field.leadMeters(run) else null
     val beats = remember(run.id, run.activeSeconds, run.distance, run.pulses.size) { run.metersPerHundredBeats() }
     val priorBeats = remember(field) { field.last?.metersPerHundredBeats() }
@@ -202,7 +202,23 @@ internal fun PersonalBenchmark(run: Run, history: List<Run>) {
                 modifier = Modifier.fillMaxWidth(), color = Lime, trackColor = Ink)
         } else {
             Text("${result.points} Punkte", fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
-            if (result.bestPoints == null) Text("Dein erster gewerteter Laufbandlauf")
+            if (result.goals.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    result.goals.forEachIndexed { index, goal ->
+                        val gap = goal.points - result.points
+                        val remaining = goal.meters?.let { "ca. $it m" } ?: if (gap == 1) "1 Punkt" else "$gap Punkte"
+                        Text("Noch $remaining bis Platz ${goal.rank}",
+                            color = if (index == 0) Lime else Cream,
+                            fontSize = if (index == 0) 20.sp else 16.sp,
+                            fontWeight = FontWeight.SemiBold)
+                        if (index == 0) LinearProgressIndicator(
+                            progress = { result.points.toFloat() / goal.points },
+                            modifier = Modifier.fillMaxWidth(), color = Lime, trackColor = Ink)
+                    }
+                    val pace = if (result.goals.first().meters != null) "Bei ${beltNumber(speedKmh)} km/h · " else ""
+                    Text("${pace}Bestmarke ${result.bestPoints} Punkte", color = Muted, fontSize = 14.sp)
+                }
+            } else if (result.bestPoints == null) Text("Dein erster gewerteter Laufbandlauf")
             else {
                 val gap = result.points - result.bestPoints
                 LinearProgressIndicator(progress = { (result.points.toFloat() / result.bestPoints).coerceAtMost(1f) },
@@ -240,7 +256,8 @@ internal fun PersonalBenchmark(run: Run, history: List<Run>) {
             Text(if (details) "Erklärung schließen" else "Wie zählen die Punkte?")
         }
         if (details) Text("Bei 10 km/h zählt jeder Kilometer 100 Punkte. Das Durchschnittstempo verändert sie um höchstens 20 %. " +
-            "Jeder Lauf ab 10 aktiven Minuten und 1 km zählt. Puls und Steigung ändern den Rang nicht. " +
+            "Jeder Lauf ab 10 aktiven Minuten und 1 km zählt. Bei Gleichstand teilst du dir den Platz. " +
+            "Die Restmeter gelten bei gleichbleibendem Bandtempo. Puls und Steigung ändern den Rang nicht. " +
             "Die Meter pro 100 Herzschläge schätzen wir aus dem zeitgewichteten Puls bei mindestens 80 % Messabdeckung. Vergleiche möglichst ähnliche Steigungen.",
             color = Muted, fontSize = 13.sp)
     }
@@ -254,6 +271,11 @@ fun TreadmillTaskCard(run: Run, paused: Boolean, onSkip: () -> Unit, onStart: (B
     val warmup = session != null && !run.beltWarmupDismissed && run.activeSeconds < session.warmup
     val waiting = attempt?.let { it.state == MissionState.PLANNED || it.state == MissionState.OFFERED } == true
     val offer = run.beltOffer
+    val skipLabel = when {
+        warmup && session.beltIntent == BeltIntent.FREE -> "Ankommen ausblenden"
+        offer != null && session?.beltIntent == BeltIntent.FREE -> "Überspringen"
+        else -> "Frei weiterlaufen"
+    }
     var showOffer by androidx.compose.runtime.saveable.rememberSaveable(run.id) { mutableStateOf(false) }
     LaunchedEffect(offer == null) { if (offer == null) showOffer = false }
 
@@ -322,9 +344,7 @@ fun TreadmillTaskCard(run: Run, paused: Boolean, onSkip: () -> Unit, onStart: (B
                 if (offer != null) Button(onClick = { showOffer = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
                     Text(if (session?.beltIntent == BeltIntent.FREE) offer.mission.title else "Noch eine Aufgabe")
                 }
-                TextButton(onClick = onSkip) {
-                    Text(if (warmup && session.beltIntent == BeltIntent.FREE) "Ankommen ausblenden" else "Frei weiterlaufen")
-                }
+                TextButton(onClick = onSkip) { Text(skipLabel) }
             }
         }
     }
@@ -337,7 +357,7 @@ fun TreadmillTaskCard(run: Run, paused: Boolean, onSkip: () -> Unit, onStart: (B
             Text("${offer.mission.beltPurpose()} $goal")
         },
         confirmButton = { Button(onClick = { showOffer = false; onStart(offer) }) { Text("Starten") } },
-        dismissButton = { TextButton(onClick = { showOffer = false; onSkip() }) { Text("Frei weiterlaufen") } }
+        dismissButton = { TextButton(onClick = { showOffer = false; onSkip() }) { Text(skipLabel) } }
     )
 }
 
