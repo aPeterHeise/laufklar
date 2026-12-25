@@ -4,7 +4,7 @@ Laufklar ist eine native Android-App für Outdoor-Läufe und Laufband mit Blueto
 
 ## Installieren
 
-Laufklar benötigt Android 14 oder neuer. Öffentliche Vorschau-APKs mit SHA-256-Prüfsumme findest du unter [GitHub Releases](https://github.com/aPeterHeise/laufklar/releases). Eingeladene Tester erhalten die Version **0.1.26** über [Firebase App Distribution](https://appdistribution.firebase.google.com/). Installiere Updates über die bestehende App, damit der lokale Verlauf erhalten bleibt.
+Laufklar benötigt Android 14 oder neuer. Öffentliche Vorschau-APKs mit SHA-256-Prüfsumme findest du unter [GitHub Releases](https://github.com/aPeterHeise/laufklar/releases). Eingeladene Tester erhalten die Version **0.1.27** über [Firebase App Distribution](https://appdistribution.firebase.google.com/). Installiere Updates über die bestehende App, damit der lokale Verlauf erhalten bleibt.
 
 1. In **Google Health → Verbindungen → Fitbit Air → Herzfrequenz teilen → Starten** die Übertragung aktivieren.
 2. In Laufklar **Pulssensor verbinden**, Bluetooth-Freigaben erteilen, das Air auswählen und gegebenenfalls die Android-Pairingabfrage bestätigen. Warten, bis Live-Puls erscheint.
@@ -100,7 +100,7 @@ Erfolgreiche, gut verträgliche Tempoaufgaben können später einen kleinen näc
 
 ## Entwicklung verstehen
 
-Oben unter **Entwicklung** zeigt „Lauf für Lauf“ die letzten zwölf abgeschlossenen Läufe mit Distanz je Modus in zeitlicher Reihenfolge. Tippe auf eine Spalte oder nutze die Pfeile, um alle drei Werte desselben Laufs abzulesen. Distanz, aktive Zeit und Meter pro 100 Herzschläge haben jeweils eine eigene Skala. Die Effizienz verwendet den zeitgewichteten Puls ab einer aktiven Minute und 80 % Pulsabdeckung. Fehlende Werte bleiben als Lücke sichtbar. Vergleiche möglichst ähnliche Strecken und Bedingungen.
+Oben unter **Entwicklung** zeigt „Lauf für Lauf“ die letzten zwölf abgeschlossenen Läufe mit Distanz in einer gemeinsamen Zeitreihe. Kreise stehen für Läufe draußen, Quadrate für das Laufband. Tippe auf eine Spalte oder nutze die Pfeile, um alle drei Werte desselben Laufs abzulesen. Distanz, aktive Zeit und Meter pro 100 Herzschläge haben jeweils eine eigene Skala. Die Effizienz verwendet den zeitgewichteten Puls ab einer aktiven Minute und 80 % Pulsabdeckung. Fehlende Werte bleiben als Lücke sichtbar. Vergleiche möglichst ähnliche Strecken und Bedingungen.
 
 Für den Pulseffizienz-Index braucht Laufklar in beiden Läufen mindestens einen stabilen Drei-Minuten-Abschnitt bei gleichem Bandtempo und vergleichbarer aufgezeichneter Steigung. Die zusammenhängenden Abschnitte brauchen mindestens 80 % Pulsabdeckung. Der Vergleichslauf entspricht Index 100. Ein kürzerer Abschnitt, ein ähnliches Bandtempo oder eine fehlende Steigungsangabe kann einen beschreibenden Vergleich ergeben. Draußen vergleicht Laufklar passende Streckenabschnitte. Das Coaching schätzt die zusätzliche Belastung durch Steigung aus manueller Eingabe am Laufband oder geglätteten GPS-Höhendaten draußen. Die angezeigte Pace und Distanz folgen der Aufzeichnung. [Studie zum Energieaufwand bei Steigung und Gefälle](https://pubmed.ncbi.nlm.nih.gov/12183501/) · [Android-Dokumentation zur GPS-Höhengenauigkeit](https://developer.android.com/reference/android/location/Location#getVerticalAccuracyMeters())
 
