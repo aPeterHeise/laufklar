@@ -31,6 +31,15 @@ class CoachingV2Test {
         MissionPlanner.create(p, emptyList(), RunMode.OUTDOOR, Readiness.READY, Workout.EASY, null, false, origin)
             .copy(missions = listOf(id))
 
+    @Test fun outdoorDisplayFollowsTheNewSpeedWhileSpokenPaceStaysSmoothed() {
+        val run = trace(80, 1000.0 / 3, 250.0, 60)
+        assertEquals("4:10", Metrics.pace(Metrics.outdoorPace(run)))
+        assertEquals("5:00", Metrics.pace(Metrics.recentPace(run.motion, run.activeSeconds)))
+        assertNull(Metrics.outdoorPace(run.copy(pauses = listOf(PauseSpan(origin + 70000, origin + 75000)))))
+        assertNull(Metrics.outdoorPace(run.copy(activeSeconds = 91.0)))
+        assertNull(Metrics.outdoorPace(run.copy(motion = run.motion.filterNot { it.elapsed in 65.0..76.0 })))
+    }
+
     @Test fun threeSuitableRunsLearnDespiteAnExistingProfilePace() {
         val history = listOf(4, 8, 12).map { trace(start = origin - it * AdaptiveTrainer.DAY) }
         assertNull(LearningEvaluator.evaluate(history.take(2), RunMode.OUTDOOR, origin).observedPace)
@@ -76,10 +85,33 @@ class CoachingV2Test {
         assertEquals(MissionState.SUCCEEDED, withMission.missionAttempts.first().state)
         assertTrue(withMission.missionAttempts.first().startedAt!! >= 570)
         assertTrue(cues.any { it.text.contains("Halbzeit") })
-        assertTrue(cues.any { it.text.contains("Rest der Runde") })
+        assertEquals(listOf(MissionId.M01, MissionId.M02, MissionId.M04), withMission.missionAttempts.map { it.id })
+        assertTrue(withMission.missionAttempts.zipWithNext().all { (a, b) -> b.startedAt!! - a.endedAt!! >= 120 })
+        assertFalse(cues.any { it.text.contains("Rest der Runde") && it.elapsed < 1380 })
         val summary = SummaryBuilder.build(withMission, emptyList())
         assertTrue(summary.audio.contains("Geschafft"))
         assertTrue(summary.audio.contains("passender Vergleich"))
+    }
+
+    @Test fun pulseTaskNeedsATargetAndSkippingItEndsTheSeries() {
+        val full = trace(1800)
+        val session = plan(MissionId.M02).copy(pulseTarget = PulseTarget(135, 148, TargetSource.OBSERVED_EASY))
+        val coach = SessionCoach(session, emptyList(), profile)
+        for (t in listOf(0, 570, 750, 869, 870)) coach.update(at(full, t), origin + t * 1000)
+        val current = at(full, 871)
+        assertEquals(MissionId.M03, coach.snapshot(current).missionAttempts.last().id)
+        coach.skip(current)
+        coach.update(full, origin + 1800_000)
+        assertEquals(listOf(MissionState.SUCCEEDED, MissionState.ABORTED), coach.finish(full).missionAttempts.map { it.state })
+    }
+
+    @Test fun noFreeRoundExtrasDuringRecoveryOrOtherWorkouts() {
+        for (base in listOf(trace().copy(readiness = Readiness.TIRED.name),
+            trace().copy(workout = Workout.LONG), trace().copy(workout = Workout.BASELINE))) {
+            val coach = SessionCoach(plan(MissionId.M02), emptyList(), profile)
+            for (t in listOf(0, 570, 750, 880, 1200)) coach.update(at(base, t), origin + t * 1000)
+            assertEquals(MissionId.M02, coach.finish(base).missionAttempts.single().id)
+        }
     }
 
     @Test fun deliberatePaceIsNeededToCallAnOpeningTooFast() {

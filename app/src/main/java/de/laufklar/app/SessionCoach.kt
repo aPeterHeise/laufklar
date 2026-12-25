@@ -207,7 +207,8 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
                 return emit(run, kind, message)
             }
         } else if (t >= plan.warmup + 90 && !resumed && !effort.active && !driftEpisode && !exhausted) {
-            startMission(run, hr, match)?.let {
+            // A follow-up can wait a tick for the regular distance and pulse announcement.
+            if (!crossed || runner.attempts.isEmpty()) startMission(run, hr, match)?.let {
                 val kind = if (runner.current?.id?.intense == true) CueKind.PHASE else CueKind.TASK
                 return emit(run, kind, it)
             }
@@ -218,7 +219,8 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
         }
         if (!treadmill && runner.current == null && runner.attempts.isNotEmpty() && !closingSaid && t - lastInfo >= 25) {
             closingSaid = true
-            return emit(run, CueKind.TASK, "Die Aufgabe ist ausgewertet. Den Rest der Runde halten wir ruhig.")
+            if (!canContinueRound(run))
+                return emit(run, CueKind.TASK, "Die Aufgabe ist ausgewertet. Den Rest der Runde halten wir ruhig.")
         }
         if (run.workout == Workout.LONG && !planDurationSaid &&
             run.plannedSeconds?.let { t >= it } == true && runner.current == null) {
@@ -394,8 +396,23 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
         return emit(run, CueKind.DISTANCE, "${Metrics.spokenKm(milestone)} Kilometer.$extra")
     }
 
+    private fun canContinueRound(run: Run): Boolean {
+        val last = runner.attempts.lastOrNull() ?: return false
+        return run.mode == RunMode.OUTDOOR && run.workout == Workout.EASY && !plan.intense &&
+            run.readiness == Readiness.READY.name && runner.attempts.size < 3 && last.id != MissionId.M06 &&
+            (last.state == MissionState.SUCCEEDED || last.state == MissionState.NOT_MET)
+    }
+
     private fun startMission(run: Run, hr: Int?, match: RouteMatch?): String? {
-        if (runner.attempts.size >= 2 || run.mode == RunMode.TREADMILL && runner.attempts.isNotEmpty()) return null
+        val previous = runner.attempts.lastOrNull()
+        val freeRound = run.mode == RunMode.OUTDOOR && run.workout == Workout.EASY
+        if (previous != null) {
+            if (plan.intense || run.mode == RunMode.TREADMILL) return null
+            if (freeRound) {
+                if (!canContinueRound(run) || run.activeSeconds - (previous.endedAt ?: return null) < 120 ||
+                    run.activeSeconds < effort.settlingUntil || hr != null && hr > (plan.pulseTarget?.high ?: profile.bounds[3])) return null
+            } else if (runner.attempts.size >= 2 || match == null) return null
+        }
         val t = run.activeSeconds
         val recent = CoachingEvidence.time(run, t - 122, t - 2) ?: return null
         if (recent.pace !in 180.0..1200.0) return null
@@ -403,11 +420,22 @@ class SessionCoach(private val plan: SessionPlan, private val history: List<Run>
         if (stable < .8) return null
         val secondsLeft = match?.let { it.remaining * recent.pace / 1000 }
         val budget = plan.seconds?.minus(t)?.let { if (secondsLeft == null) it else minOf(it, secondsLeft) } ?: secondsLeft
-        if (runner.attempts.isNotEmpty()) {
-            if (plan.intense || match == null || secondsLeft == null || secondsLeft !in 181.0..215.0) return null
-            if (run.workout == Workout.LONG && run.plannedSeconds?.let { t + secondsLeft < it } == true) return null
-            if (runner.attempts.last().endedAt?.let { t - it < 45 } == true) return null
-            return runner.start(MissionId.M06, run, minOf(recent.pace, plan.quietPace?.toDouble() ?: recent.pace), recent.hr)
+        if (previous != null) {
+            if (secondsLeft != null && secondsLeft in 181.0..215.0) {
+                if (run.workout == Workout.LONG && run.plannedSeconds?.let { t + secondsLeft < it } == true) return null
+                if (previous.endedAt?.let { t - it < 45 } == true) return null
+                return runner.start(MissionId.M06, run, minOf(recent.pace, plan.quietPace?.toDouble() ?: recent.pace), recent.hr)
+            }
+            if (!freeRound || secondsLeft != null && secondsLeft < 360) return null
+            val used = runner.attempts.map { it.id }
+            val next = when {
+                MissionId.M03 !in used && plan.pulseTarget != null && hr != null && recent.hr != null -> MissionId.M03
+                MissionId.M02 !in used -> MissionId.M02
+                MissionId.M04 !in used && hr != null && recent.hr != null -> MissionId.M04
+                else -> return null
+            }
+            val pace = if (next == MissionId.M04) (recent.pace + 25).coerceAtMost(1200.0) else recent.pace
+            return runner.start(next, run, pace, recent.hr)
         }
         val preferred = plan.missions.first()
         if (preferred.intense) {
