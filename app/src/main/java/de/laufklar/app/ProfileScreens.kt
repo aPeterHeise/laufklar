@@ -42,6 +42,7 @@ import kotlin.math.*
     }
     Page{
         Heading("Fortschritt,\nder sich aufbaut.","Dein Maßstab bist du selbst. Vergleiche ähnliche Strecken, Temperaturen und Tagesformen.")
+        RunTrend(runs)
         CardBlock{
             Eyebrow("Vier Wochen in Bewegung")
             Row(Modifier.fillMaxWidth().height(150.dp),horizontalArrangement=Arrangement.spacedBy(16.dp),verticalAlignment=Alignment.Bottom){weeks.forEachIndexed{i,w->

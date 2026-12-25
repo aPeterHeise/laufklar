@@ -15,8 +15,8 @@ android {
         applicationId = "de.laufklar.app"
         minSdk = 34
         targetSdk = 36
-        versionCode = 26
-        versionName = "0.1.25"
+        versionCode = 27
+        versionName = "0.1.26"
         val metadata = JsonSlurper().parse(rootProject.file("community-hosting/public/oauth-client.json")) as Map<*, *>
         buildConfigField("String", "OAUTH_SCOPE", JsonOutput.toJson(metadata["scope"] as String))
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
