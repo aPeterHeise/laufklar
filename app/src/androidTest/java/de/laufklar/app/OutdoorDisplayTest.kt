@@ -19,12 +19,13 @@ class OutdoorDisplayTest {
         pulses = if (bpm == null) emptyList() else (0..seconds).map { Pulse(start + it * 1000L, it.toDouble(), bpm) }
     )
 
-    @Test fun chartSelectsAllThreeValuesTogetherAndSeparatesModes() {
+    @Test fun oneChartNavigatesBetweenOutdoorAndTreadmillRuns() {
         val now = System.currentTimeMillis()
         val runs = (0..7).map { i ->
-            sample(now - (7 - i) * 172800000L, listOf(3000, 3200, 4050, 3600, 3800, 4700, 4250, 5000)[i].toDouble(),
+            sample(now - (8 - i) * 172800000L, listOf(3000, 3200, 4050, 3600, 3800, 4700, 4250, 5000)[i].toDouble(),
                 listOf(1200, 1300, 1480, 1280, 1390, 1710, 1580, 1800)[i],
-                listOf(125, 134, 139, null, 132, 138, 126, 125)[i])
+                listOf(125, 134, 139, null, 132, 138, 126, 125)[i]).copy(
+                mode = if (i == 1 || i == 4) RunMode.TREADMILL else RunMode.OUTDOOR)
         } + sample(now, 2100.0, 900, 140).copy(mode = RunMode.TREADMILL)
         compose.activityRule.scenario.onActivity {
             it.setContent {
@@ -33,6 +34,12 @@ class OutdoorDisplayTest {
                 }
             }
         }
+        compose.onNodeWithText("Laufband · 9 von 9").assertIsDisplayed()
+        compose.onNodeWithText("2,10 km").assertIsDisplayed()
+        compose.onNodeWithText("15:00").assertIsDisplayed()
+        compose.onNodeWithText("100 m").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Vorheriger Lauf").performClick()
+        compose.onNodeWithText("Draußen · 8 von 9").assertIsDisplayed()
         compose.onNodeWithText("5,00 km").assertIsDisplayed()
         compose.onNodeWithText("133 m").assertIsDisplayed()
         compose.onNodeWithTag("run-trend").performTouchInput { click(Offset(1f, center.y)) }
@@ -41,8 +48,9 @@ class OutdoorDisplayTest {
         compose.onNodeWithText("120 m").assertIsDisplayed()
         compose.onNodeWithContentDescription("Nächster Lauf").performClick()
         compose.onNodeWithText("3,20 km").assertIsDisplayed()
-        compose.onNodeWithText("Laufband").performClick()
-        compose.onNodeWithText("2,10 km").assertIsDisplayed()
+        compose.onNodeWithText("Laufband · 2 von 9").assertIsDisplayed()
+        compose.onNodeWithText("Laufband").assertHasNoClickAction()
+        compose.onNodeWithText("Draußen").assertHasNoClickAction()
     }
 
     @Test fun outdoorCadenceAppearsBelowPulse() {

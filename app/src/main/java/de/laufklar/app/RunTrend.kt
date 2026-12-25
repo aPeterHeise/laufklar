@@ -8,10 +8,11 @@ import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -22,37 +23,37 @@ import androidx.compose.ui.unit.sp
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
-internal data class TrendPoint(val start: Long, val meters: Double, val seconds: Double, val efficiency: Int?)
+internal data class TrendPoint(val start: Long, val mode: RunMode, val meters: Double, val seconds: Double, val efficiency: Int?)
 
-internal fun runTrend(runs: List<Run>, mode: RunMode): List<TrendPoint> = runs
-    .filter { it.mode == mode && it.ended != null && !it.recovered && it.activeSeconds.isFinite() &&
+internal fun runTrend(runs: List<Run>): List<TrendPoint> = runs
+    .filter { it.ended != null && !it.recovered && it.activeSeconds.isFinite() &&
         it.activeSeconds > 0 && it.distance.isFinite() && it.distance > 0 }
     .sortedBy { it.started }.takeLast(12)
-    .map { TrendPoint(it.started, it.distance, it.activeSeconds, it.metersPerHundredBeats()) }
+    .map { TrendPoint(it.started, it.mode, it.distance, it.activeSeconds, it.metersPerHundredBeats()) }
 
 @Composable
 internal fun RunTrend(runs: List<Run>) {
-    val trends = remember(runs) {
-        RunMode.entries.associateWith { runTrend(runs, it) }.filterValues { it.isNotEmpty() }
-    }
+    val points = remember(runs) { runTrend(runs) }
     CardBlock {
         Eyebrow("Lauf für Lauf", Lime)
-        if (trends.isEmpty()) {
+        if (points.isEmpty()) {
             Text("Nach deinem ersten Lauf mit Distanz siehst du hier Strecke, aktive Zeit und Pulseffizienz.", color = Muted)
             return@CardBlock
         }
-        var selectedMode by rememberSaveable { mutableStateOf(RunMode.OUTDOOR) }
-        val mode = selectedMode.takeIf { it in trends } ?: trends.keys.first()
-        val points = trends.getValue(mode)
-        var index by remember(points, mode) { mutableIntStateOf(points.lastIndex) }
+        var index by remember(points) { mutableIntStateOf(points.lastIndex) }
         val current = points[index]
-        if (trends.size > 1) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                trends.keys.forEach { option ->
-                    FilterChip(mode == option, { selectedMode = option }, { Text(option.label) })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            RunMode.entries.filter { mode -> points.any { it.mode == mode } }.forEach { mode ->
+                val selected = current.mode == mode
+                val color = if (selected) Cream else Muted
+                Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Canvas(Modifier.size(10.dp)) { runMarker(mode, center, color, 4.dp.toPx()) }
+                    Text(mode.label, color = color, fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
                 }
             }
-        } else Text(mode.label, color = Muted, fontSize = 13.sp)
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
             IconButton({ index-- }, enabled = index > 0) { Icon(Icons.Outlined.ChevronLeft, "Vorheriger Lauf") }
@@ -90,19 +91,21 @@ internal fun RunTrend(runs: List<Run>) {
                     val min = known.min()
                     // Use separate scales, with a minimum span to avoid amplifying tiny changes.
                     val span = maxOf(max - min, max * .10, 1.0)
+                    fun position(i: Int, value: Double) =
+                        Offset(x(i), mid - ((value - (max + min) / 2) / span * lane * .68).toFloat())
                     var previous: Offset? = null
                     values.forEachIndexed { i, value ->
-                        val point = value?.let { Offset(x(i), mid - ((it - (max + min) / 2) / span * lane * .68).toFloat()) }
+                        val point = value?.let { position(i, it) }
                         if (point != null) {
-                            previous?.let { drawLine(color, it, point, 2.dp.toPx(), StrokeCap.Round) }
-                            drawCircle(color, 2.5.dp.toPx(), point)
+                            previous?.let { drawLine(color, it, point, 1.75.dp.toPx(), StrokeCap.Round) }
+                            runMarker(points[i].mode, point, color, 3.dp.toPx())
                         }
                         previous = point
                     }
                     values[index]?.let {
-                        val point = Offset(x(index), mid - ((it - (max + min) / 2) / span * lane * .68).toFloat())
-                        drawCircle(Panel, 6.dp.toPx(), point)
-                        drawCircle(color, 4.dp.toPx(), point)
+                        val point = position(index, it)
+                        runMarker(current.mode, point, Panel, 6.dp.toPx())
+                        runMarker(current.mode, point, color, 4.5.dp.toPx())
                     }
                 }
             }
@@ -111,7 +114,7 @@ internal fun RunTrend(runs: List<Run>) {
             val format = DateTimeFormatter.ofPattern("dd.MM.")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(localDate(points.first().start).format(format), color = Muted, fontSize = 12.sp)
-                Text("Lauf ${index + 1} von ${points.size}", color = Muted, fontSize = 12.sp)
+                Text("${current.mode.label} · ${index + 1} von ${points.size}", color = Muted, fontSize = 12.sp)
                 Text(localDate(points.last().start).format(format), color = Muted, fontSize = 12.sp)
             }
         }
@@ -119,6 +122,13 @@ internal fun RunTrend(runs: List<Run>) {
             color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
         if (current.efficiency == null) Text("Dafür brauchen wir mindestens eine Minute mit 80 % Pulsabdeckung.",
             color = Peach, fontSize = 12.sp)
+    }
+}
+
+private fun DrawScope.runMarker(mode: RunMode, point: Offset, color: Color, radius: Float) {
+    when (mode) {
+        RunMode.OUTDOOR -> drawCircle(color, radius, point)
+        RunMode.TREADMILL -> drawRect(color, point - Offset(radius, radius), Size(2 * radius, 2 * radius))
     }
 }
 
