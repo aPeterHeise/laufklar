@@ -41,15 +41,64 @@ class CoachExperienceTest {
         compose.activityRule.scenario.onActivity {
             it.setContent { MaterialTheme { ActiveScreen(ActiveRunSnapshot(run, RunPhase.Recording), profile) {} } }
         }
-        compose.onNodeWithText("Puls").performClick()
+        val pager = compose.onNodeWithTag("treadmill-metrics")
+        val compact = pager.fetchSemanticsNode().boundsInRoot.height
+        pager.performTouchInput { swipeLeft() }
+        compose.onNodeWithText("Puls").assertIsSelected()
+        assertTrue(pager.fetchSemanticsNode().boundsInRoot.height > compact)
         compose.onNodeWithText("137").assertIsDisplayed()
-        compose.onNodeWithText("bpm · Zone 3").assertIsDisplayed()
-        compose.onNodeWithText("Zone 2 · 110–124 bpm").assertIsDisplayed()
+        compose.onNodeWithText("Zone 3 · 125–139 bpm").assertIsDisplayed()
+        compose.onNodeWithText("Zone 2 · ", substring = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("2,80 geschätzte Kilometer").assertIsDisplayed()
+        pager.performTouchInput { swipeLeft() }
+        compose.onNodeWithText("Vergleich").assertIsSelected()
+        compose.onNodeWithText("296 Punkte").assertIsDisplayed()
+        compose.onNodeWithText("Dein erster gewerteter Laufbandlauf").assertIsDisplayed()
+        pager.performTouchInput { swipeRight() }
+        pager.performTouchInput { swipeRight() }
+        compose.onNodeWithText("Übersicht").assertIsSelected()
+        assertEquals(compact, pager.fetchSemanticsNode().boundsInRoot.height, 1f)
         compose.onNodeWithText("FREIES LAUFEN").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Du bestimmst Tempo und Dauer.").assertIsDisplayed()
         compose.onNodeWithText("111–121", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Zone 4 · Tempo").assertDoesNotExist()
+    }
+
+    @Test fun liveComparisonShowsSameTimeLeadAndLetsMeChooseTheFreeTask() {
+        ready()
+        val now = System.currentTimeMillis()
+        val profile = Profile(customBounds = listOf(90, 110, 125, 140, 155, 170))
+        fun trace(start: Long, speed: Double) = Run(started = start, ended = start + 1200_000,
+            mode = RunMode.TREADMILL, workout = Workout.EASY, activeSeconds = 1200.0,
+            meters = 1200 * speed, zoneBounds = profile.bounds,
+            motion = (0..1200).map { Motion(start + it * 1000L, it.toDouble(), it * speed, speed, 0.0) },
+            pulses = (0..1200).map { Pulse(start + it * 1000L, it.toDouble(), 135) })
+        val history = listOf(trace(now - 86_400_000, 2.4), trace(now - 172_800_000, 3.0),
+            trace(now - 259_200_000, 2.6))
+        val session = WorkoutPlanning(profile, history, RunMode.TREADMILL, Readiness.READY, now, BeltIntent.FREE)
+            .preview(Workout.EASY, null, false)
+        val run = trace(now - 1200_000, 2.5).copy(ended = null, sessionPlan = session,
+            beltOffer = BeltOffer(MissionId.M02, 400.0))
+        compose.activityRule.scenario.onActivity {
+            it.setContent { MaterialTheme { ActiveScreen(ActiveRunSnapshot(run, RunPhase.Recording), profile, history) {} } }
+        }
+        compose.onNodeWithText("Vergleich").performClick()
+        compose.onNodeWithText("PLATZ 3 VON 4").assertIsDisplayed()
+        compose.onNodeWithText("Noch 17 Punkte bis Platz 2").assertIsDisplayed()
+        val oldSpeed = Live.beltSpeed.value
+        try {
+            compose.runOnUiThread { Live.beltSpeed.value = 9.0 }
+            compose.onNodeWithText("Noch ca. 179 m bis Platz 2").assertIsDisplayed()
+            compose.onNodeWithText("Noch ca. 938 m bis Platz 1").assertIsDisplayed()
+        } finally {
+            compose.runOnUiThread { Live.beltSpeed.value = oldSpeed }
+        }
+        compose.onNodeWithText("120 m voraus", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("111 m pro 100 Herzschläge", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Überspringen").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Rhythmus halten").performScrollTo().performClick()
+        compose.onNodeWithText("Starten").assertIsDisplayed()
+        compose.onNodeWithText("Drei Minuten bei ungefähr 9,0 km/h.", substring = true).assertIsDisplayed()
     }
 
     @Test fun treadmillControlsAndPulseDialStayAvailableAfterSkippingTheOfferedMission() {
@@ -64,7 +113,7 @@ class CoachExperienceTest {
             compose.waitUntil(10_000) { Live.activeRun.snapshot.run?.missionAttempts?.isNotEmpty() == true }
             compose.onNodeWithTag("treadmill-metrics").performTouchInput { swipeLeft() }
             compose.onNodeWithText("Puls").assertIsSelected()
-            compose.onNodeWithText("Zone 2 · ", substring = true).assertExists()
+            compose.onNodeWithText("Kein frischer Puls").assertExists()
             compose.onNodeWithTag("treadmill-metrics").performTouchInput { swipeRight() }
             compose.onNodeWithText("Übersicht").assertIsSelected()
             compose.onNodeWithText("Puls").performClick()
@@ -123,7 +172,7 @@ class CoachExperienceTest {
             assertEquals(40,saved.summary?.cooldownDrop)
             assertNotNull(saved.summary?.id)
             assertEquals(SummarySpeech.AVAILABLE,saved.summary?.speech)
-            assertTrue(saved.summary!!.audio.contains("40 Schläge"))
+            assertFalse(saved.summary!!.audio.contains("40 Schläge"))
             compose.onNodeWithText("Zusammenfassung anhören").performScrollTo().assertIsDisplayed()
         }finally{
             if(Live.activeRun.snapshot.coolingDown!=null){command(RunService.STOP_COOLDOWN);compose.waitUntil(10_000){Live.activeRun.snapshot.run==null}}

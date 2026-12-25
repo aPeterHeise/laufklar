@@ -2,6 +2,8 @@ package de.laufklar.app.community
 
 import de.laufklar.app.RunMode
 import de.pheise.vibemarket.LibraryStatus
+import de.pheise.vibemarket.MembershipState
+import de.pheise.vibemarket.group
 import de.pheise.vibemarket.VibeError
 import de.pheise.vibemarket.VibeMarket
 import io.ktor.client.HttpClient
@@ -33,10 +35,15 @@ class SharedReadsTest {
         return encode(header) + "." + encode(body) + ".test"
     }
 
-    private fun session(owner: Account, read: (String) -> JSONObject) = SpaceFixture.offline(
+    private fun session(
+        owner: Account,
+        personal: (String, JSONObject?) -> JSONObject = { path, _ -> error("Unexpected XRPC $path") },
+        read: (String) -> JSONObject,
+    ) = SpaceFixture.offline(
         VibeMarket(owner.did) { path, body ->
+            if (!path.startsWith("/xrpc/com.atproto.space.getDelegationToken?space="))
+                return@VibeMarket personal(path, body)
             assertNull(body)
-            assertTrue(path.startsWith("/xrpc/com.atproto.space.getDelegationToken?space="))
             val space = URLDecoder.decode(path.substringAfter("space="), "UTF-8")
             JSONObject().put("token", token("delegation", owner.did, space))
         }, origin,
@@ -97,11 +104,49 @@ class SharedReadsTest {
             val protocol = CommunityProtocol(http)
             session(b) { throw VibeError(403, "Forbidden") }.use {
                 assertEquals(LibraryStatus.DENIED, protocol.friendRuns(it, b, emptyList()).status)
-                assertEquals(ClubAccess.VISITOR to LibraryStatus.DENIED, protocol.clubAccess(it, b, munich, false))
+                val denied = it.group(munich.did, origin).status()
+                assertEquals(LibraryStatus.DENIED, denied.status)
+                assertEquals(ClubAccess.VISITOR, denied.access(false))
+                assertEquals(ClubAccess.PENDING, denied.access(true))
             }
             session(a) { JSONObject().put("records", JSONArray()) }.use {
                 assertEquals(Snapshot<SharedRun>(emptyList(), LibraryStatus.OK), protocol.friendRuns(it, a, emptyList()))
             }
+        }
+    }
+
+    @Test
+    fun confirmationUsesPersonalDidAndPermitsAnUnknownLexicon() = runBlocking {
+        var confirmation: JSONObject? = null
+        val members = SpaceAddress(munich.did, "org.atgrp.members").toString()
+        val confirmationUri = "$members/" + a.did + "/org.atgrp.confirmation/self"
+        session(a, personal = { path, body ->
+            when {
+                path.contains(".getRecord?") -> confirmation
+                    ?: throw VibeError(404, "RecordNotFound")
+                path.endsWith(".putRecord") -> {
+                    val request = requireNotNull(body)
+                    assertFalse(request.has("validate"))
+                    assertEquals(a.did, request.getString("repo"))
+                    assertEquals(members, request.getString("space"))
+                    assertEquals("org.atgrp.confirmation", request.getString("collection"))
+                    assertEquals("self", request.getString("rkey"))
+                    val value = request.getJSONObject("record")
+                    assertEquals("org.atgrp.confirmation", value.getString("\$type"))
+                    Instant.parse(value.getString("createdAt"))
+                    JSONObject().put("uri", confirmationUri).put("value", value).also { confirmation = it }
+                }
+                else -> error("Unexpected XRPC $path")
+            }
+        }) {
+            val value = JSONObject().put("\$type", "org.atgrp.membership").put("roles", JSONArray().put("member"))
+            val row = JSONObject().put("collection", "org.atgrp.membership").put("rkey", a.did).put("value", value)
+            JSONObject().put("records", JSONArray().put(row))
+        }.use {
+            val group = it.group(munich.did, origin)
+            assertEquals(ClubAccess.CONFIRM, group.status().access(false))
+            assertEquals(MembershipState.CONFIRMED, group.confirm().state)
+            assertEquals(ClubAccess.MEMBER, group.status().access(false))
         }
     }
 

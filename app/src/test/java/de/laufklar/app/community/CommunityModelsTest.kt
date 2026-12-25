@@ -5,14 +5,8 @@ import de.laufklar.app.RunMode
 import de.laufklar.app.Workout
 import de.laufklar.app.Profile
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.security.KeyPairGenerator
-import java.security.Signature
-import java.security.interfaces.ECPublicKey
-import java.security.spec.ECGenParameterSpec
 import java.time.Instant
 import java.time.LocalDate
 
@@ -49,21 +43,4 @@ class CommunityModelsTest {
         assertNull(SharedSummary.from(run.copy(activeSeconds = 0.1)))
     }
 
-    @Test
-    fun credentialUsesCompressedP256KeyAndRawHttpSignature() {
-        val key = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
-        val didKey = compressedDidKey(key.public as ECPublicKey)
-        assertTrue(didKey.startsWith("did:key:zDna"))
-        val raw = ecdsaRaw(Signature.getInstance("SHA256withECDSA").run {
-            initSign(key.private)
-            update("laufklar".encodeToByteArray())
-            sign()
-        })
-        assertEquals(64, raw.size)
-        val headers = GuestCredential("token", key)
-            .headers(jana.did)
-        assertEquals(jana.did, headers["Atproto-Space-Audience"])
-        assertTrue(headers.getValue("Signature-Input").contains("tag=\"atproto-space-credential\""))
-        assertFalse(headers.getValue("Signature").contains("token"))
-    }
 }

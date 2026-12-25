@@ -150,7 +150,7 @@ class MainActivity:ComponentActivity(){
             when{
                 !ready->Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
                 privacy->PrivacyScreen{privacy=false}
-                active!=null->ActiveScreen(live,profile,onConnect=::connectSensor)
+                active!=null->ActiveScreen(live,profile,runs,onConnect=::connectSensor)
                 detailId!=null->{val r=runs.find{it.id==detailId};if(r==null)LaunchedEffect(detailId){detailId=null}else DetailScreen(r,profile,onBack={detailId=null},onNotice={notice=it},onCommunity={detailId=null;tab=4})}
                 tab==0->Home(profile,runs,onStart={m,w,r->start(m,w,r)},onConnect=::connectSensor,onProfile={tab=3},onTempoStart={m,w,r,min,path,token->start(m,w,r,min,path,token)},onBeltStart={w,r,intent,min,token->start(RunMode.TREADMILL,w,r,min,false,token,intent)})
                 tab==1->History(runs){detailId=it.id}
@@ -236,7 +236,7 @@ fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minu
                     val selected = beltIntent == intent
                     val title = if (intent == BeltIntent.TEMPO) "Tempo für $goal km üben" else intent.label
                     val description = when (intent) {
-                        BeltIntent.FREE -> "Du bestimmst Tempo und Dauer. Passende Daten werden nach dem Lauf automatisch verglichen."
+                        BeltIntent.FREE -> "Du bestimmst Tempo und Dauer. Mit freiwilligen Aufgaben und Live-Vergleich."
                         BeltIntent.FOUNDATION -> "Eine kurze Aufgabe für deine Grundlagenausdauer."
                         BeltIntent.TEMPO -> if (intent.workout in planning.available) "Kontrolliert zügige Abschnitte mit Erholung." else planning.tempoAdvice
                     }
@@ -265,7 +265,7 @@ fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minu
                     }
                 }
             } else {
-            Text("Dein Coach begleitet die Runde mit einer kleinen Aufgabe und passenden Vergleichen. Du entscheidest, wann du fertig bist.",color=Muted,fontSize=13.sp,lineHeight=20.sp)
+            Text("Dein Coach begleitet die Runde mit kleinen Aufgaben und passenden Vergleichen. Du entscheidest, wann du fertig bist.",color=Muted,fontSize=13.sp,lineHeight=20.sp)
             planning.available.forEach{w->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if(workout==w)Lime.copy(alpha=.10f)else Panel).clickable{workout=w}.padding(16.dp),verticalAlignment=Alignment.CenterVertically){
                     RadioButton(selected=workout==w,onClick={workout=w});Spacer(Modifier.width(8.dp));Column(Modifier.weight(1f)){if(w==plan.suggested&&!plan.restRecommended)Text("Heute empfohlen",color=Lime,fontSize=10.sp);Text(w.label,fontWeight=FontWeight.SemiBold);Text(workoutSubtitle(w,plan),color=Muted,fontSize=12.sp)}
@@ -277,7 +277,8 @@ fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minu
                 Text(if(workout==Workout.INTERVALS && !preview.intense) "Wähle eine Dauer für die Tempoaufgabe."
                     else "${preview.warmup/60} Minuten ankommen, dann ${preview.missions.firstOrNull()?.title?.lowercase().orEmpty()}.",color=Muted,fontSize=13.sp)
                 if(workout==Workout.LONG) Text(workoutExplanation(workout,plan),color=Muted,fontSize=13.sp)
-                if(workout!=Workout.INTERVALS && preview.missions.size>1) Text("Wenn Zeit bleibt: mit Reserve ins Ziel.",color=Muted,fontSize=12.sp)
+                if (workout == Workout.EASY) Text("Bei gleichmäßigem Tempo können zwei weitere Aufgaben folgen. Überspringen beendet die Aufgaben für heute.", color = Muted, fontSize = 12.sp)
+                else if (workout != Workout.INTERVALS && preview.missions.size > 1) Text("Wenn Zeit bleibt, mit Reserve ins Ziel.", color = Muted, fontSize = 12.sp)
             }
             }
         }
@@ -327,9 +328,9 @@ fun weekRuns(runs:List<Run>,offset:Int=0):List<Run>{val end=LocalDate.now().minu
         dismissButton={TextButton(onClick={confirmTempo=false}){Text("Zurück")}}
     )
 }
-fun workoutSubtitle(w:Workout,p:DailyPlan)=when(w){Workout.EASY->"Deine Strecke · kleine Aufgabe · automatische Vergleiche";Workout.BASELINE->"Vergleichslauf · wird dieselbe Pace leichter?";Workout.LONG->"Runde verlängern · Dauer als Orientierung";Workout.INTERVALS->"Schnelle und lockere Abschnitte im Wechsel"}
+fun workoutSubtitle(w:Workout,p:DailyPlan)=when(w){Workout.EASY->"Deine Strecke · bis zu drei ruhige Aufgaben";Workout.BASELINE->"Vergleichslauf · wird dieselbe Pace leichter?";Workout.LONG->"Runde verlängern · Dauer als Orientierung";Workout.INTERVALS->"Schnelle und lockere Abschnitte im Wechsel"}
 fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
-    Workout.EASY->"Locker ankommen, eine passende Aufgabe und ein ruhiger Abschluss."
+    Workout.EASY->"Locker ankommen, bis zu drei ruhige Aufgaben und Zeit dazwischen."
     Workout.BASELINE->"10 Minuten aufwärmen, 20 Minuten gleichmäßig locker laufen, 5 Minuten auslaufen. Wähle eine flache Strecke oder dasselbe Laufband mit gleicher Steigung. Alle 2–4 Wochen wiederholen: Unter „Entwicklung“ siehst du, ob du bei ähnlichem Puls schneller wirst. Laufe dabei so, dass du ganze Sätze sprechen kannst."
     Workout.LONG->"Etwa ${p.longMinutes} Minuten als Vorschlag, passend zu deinen bisherigen Läufen. Plane dafür eine Erweiterung deiner Runde. Du entscheidest über das Ende; Zeit und Strecke laufen weiter, auch wenn der Vorschlag erreicht ist. Heute zählt Umfang, nicht Tempo."
     Workout.INTERVALS->"10 Minuten aufwärmen, dann ${p.repetitions} zügige Abschnitte à ${Metrics.duration(p.workSeconds.toDouble())} Minuten mit jeweils 2 Minuten lockerer Erholung; am Ende 10 Minuten auslaufen. Orientierung: ${Metrics.pace(p.targetPace.toDouble())} min/km. Puls und Belastungsgefühl gehen vor Tempo. Der Coach sagt jeden Wechsel an."
@@ -367,7 +368,7 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
         Text("Auf der Laufstartseite verbindet sich dein gespeicherter Sensor automatisch. Nach dem Lauf und außerhalb der App ohne Aufzeichnung wird die Verbindung freigegeben. Veraltete Pulswerte steuern das Coaching nicht.",fontSize=12.sp,color=Muted)
     }},confirmButton={TextButton(onClick=onDismiss){Text("Fertig")}},dismissButton={TextButton(onClick={Live.sensor.scan()}){Text("Erneut suchen")}})
 }
-@Composable internal fun ActiveScreen(snapshot:ActiveRunSnapshot,profile:Profile,onConnect:()->Unit){
+@Composable internal fun ActiveScreen(snapshot:ActiveRunSnapshot,profile:Profile,history:List<Run> = emptyList(),onConnect:()->Unit){
     val run=snapshot.run ?: return
     if(snapshot.control==RunControl.OPEN_COMPLETION){CooldownScreen(run,snapshot);return}
     val context=LocalContext.current
@@ -397,12 +398,11 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
         }
         else -> Phase(if (session.intense && attempt?.state?.terminal == true) "Locker auslaufen" else "Deine Runde", 0) to 0.0
     }
-    val pace = Metrics.pace(Metrics.recentPace(run.motion,run.activeSeconds))
     fun command(action:String){context.startService(Intent(context,RunService::class.java).setAction(action))}
     Page{
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Eyebrow(if(snapshot.autoPaused)"AUTO-PAUSE" else if(paused)"PAUSE" else "LIVE · ${run.mode.label}",Lime);Text(run.workoutLabel(),color=Muted,fontSize=12.sp)}
         if (treadmill) {
-            TreadmillMetrics(run, hr, speed)
+            TreadmillMetrics(run, hr, speed, history)
             TreadmillTaskCard(run, paused, onSkip = { command(RunService.SKIP_MISSION) },
                 onStart = { offer ->
                     context.startService(Intent(context, RunService::class.java).setAction(RunService.START_BELT_OFFER)
@@ -410,8 +410,19 @@ fun workoutExplanation(w:Workout,p:DailyPlan)=when(w){
                         .putExtra(RunService.BELT_OFFER_PACE, offer.pace))
                 })
         } else {
-            Column{Text(Metrics.km(run.meters),fontSize=84.sp,fontWeight=FontWeight.Medium,letterSpacing=(-4).sp);Text(if(treadmill)"Kilometer · aus km/h geschätzt" else "Kilometer",color=Muted)}
-            Row(Modifier.fillMaxWidth()){Stat(pace,"min/km · letzte 60 s");Stat(Metrics.duration(run.activeSeconds),"aktive Zeit");Stat(hr?.toString()?:"—","Puls · bpm",Peach)}
+            val cadence by Live.cadence.collectAsStateWithLifecycle()
+            Column {
+                Text(Metrics.km(run.meters),fontSize=84.sp,fontWeight=FontWeight.Medium,letterSpacing=(-4).sp)
+                Text("Kilometer",color=Muted)
+            }
+            Row(Modifier.fillMaxWidth()) {
+                Stat(Metrics.pace(if (paused) null else Metrics.outdoorPace(run)), "min/km · 20 s")
+                Stat(Metrics.duration(run.activeSeconds), "aktive Zeit")
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Metric(hr?.toString() ?: "—", "Puls · bpm", Peach)
+                    Metric(cadence?.takeUnless { paused }?.toString() ?: "—", "Schritte/min", Lime)
+                }
+            }
         }
         if (!treadmill) CardBlock{
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Eyebrow(phase?.name?:"Training abgeschlossen",Lime);Text(phase?.let{if(it.duration==0)"Offen" else Metrics.duration((previous+it.duration-run.activeSeconds).coerceAtLeast(0.0))}?:"✓",color=Lime)}
@@ -728,7 +739,10 @@ private fun RunSummaryCard(run: Run, summary: RunSummary, profile: Profile) {
             Text("Letzter Lauf vom ${dateText(last.date)} · ${Metrics.km(last.distance)} km · ${Metrics.duration(last.active)} aktiv · ${Metrics.duration(last.total)} gesamt",
                 fontSize=12.sp,color=Muted)
         }
-        if (run.mode == RunMode.TREADMILL) BeltSummaryCards(summary, runs)
+        if (run.mode == RunMode.TREADMILL) {
+            PersonalBenchmark(run, runs)
+            BeltSummaryCards(summary, runs)
+        }
         summary.cooldownDrop?.let { drop ->
             Text("Pulsänderung nach 60 Sekunden: ${if(drop>0) "−$drop" else "+${-drop}"} bpm · ${summary.recovery.label}",color=Muted,fontSize=13.sp)
         }

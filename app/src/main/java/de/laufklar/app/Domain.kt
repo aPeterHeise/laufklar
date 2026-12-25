@@ -126,6 +126,17 @@ object Metrics {
         val seconds = (point.time - previous.time) / 1000.0
         return seconds > 0 && (seconds > 15 || distance(previous, point) / seconds <= 9.0)
     }
+    // GPS fixes can arrive between timer ticks. Never carry the previous leg into the live display.
+    fun outdoorPace(run: Run): Double? {
+        val last = run.motion.lastOrNull() ?: return null
+        val since = run.pauses.lastOrNull()?.until ?: run.started
+        if (last.time < since) return null
+        val end = maxOf(run.activeSeconds, last.elapsed)
+        val samples = run.motion.takeLastWhile { it.elapsed >= end - 20 && it.time >= since }
+        if (samples.zipWithNext().any { (a, b) -> b.time - a.time !in 1..10_000 }) return null
+        return recentPace(samples, end)
+    }
+
     fun recentPace(motion: List<Motion>, elapsed: Double): Double? {
         val samples = motion.filter { it.elapsed >= elapsed - 60 }
         if (samples.size < 2 || elapsed - samples.last().elapsed > 10) return null

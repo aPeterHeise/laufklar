@@ -6,6 +6,7 @@ import android.app.*
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -26,6 +27,7 @@ object Live {
     internal val activeRun = ActiveRunTransitions()
     val message=MutableStateFlow("Bereit für deinen nächsten Lauf")
     val startError=MutableStateFlow<String?>(null)
+    val cadence = MutableStateFlow<Int?>(null)
     val gps=MutableStateFlow("GPS bereit")
     val bpm=MutableStateFlow<Pair<Int,Long>?>(null)
     val beltSpeed=MutableStateFlow(0.0)
@@ -234,6 +236,7 @@ class RunService:Service(),LocationListener {
     private var previousPoint:TrackPoint?=null
     private var previousFix:TrackPoint?=null
     private var lastLocationNanos=0L
+    private var phoneCadence: PhoneCadence? = null
     private val autoPause=AutoPauseDetector()
     private var lastCheckpoint=0L
     private lateinit var coach: SessionCoach
@@ -365,7 +368,7 @@ class RunService:Service(),LocationListener {
         previousFix = null
         lastLocationNanos = 0
         wake=getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"laufklar:run").apply{acquire((6*60*60+120)*1000L)}
-        if(mode==RunMode.OUTDOOR)startGps()
+        if (mode == RunMode.OUTDOOR) startOutdoorSensors()
         startTimer()
     }
     private fun startTimer(){
@@ -397,6 +400,7 @@ class RunService:Service(),LocationListener {
             val sample = Motion(time, r.activeSeconds, meters, speed.takeIf { it > 0 }, Live.beltGrade.value, gradeOrigin)
             r = r.copy(meters = meters, motion = if (time > (r.motion.lastOrNull()?.time ?: 0)) r.motion + sample else r.motion)
         }
+        if (r.mode == RunMode.OUTDOOR) Live.cadence.value = phoneCadence?.stepsPerMinute(now)
         val cue = if (coaching) coach.update(r, wall()) else null
         transitions.updateRun(coach.snapshot(r))
         cue?.let(::announce)
@@ -416,6 +420,17 @@ class RunService:Service(),LocationListener {
 
     private fun activeAtReception(run: Run): Double =
         run.activeSeconds + ((SystemClock.elapsedRealtime() - lastTick) / 1000.0).coerceAtLeast(0.0)
+
+    private fun startOutdoorSensors() {
+        phoneCadence = getSystemService(SensorManager::class.java)?.let { PhoneCadence(it) }?.takeIf { it.start() }
+        startGps()
+    }
+
+    private fun stopCadence() {
+        phoneCadence?.stop()
+        phoneCadence = null
+        Live.cadence.value = null
+    }
 
     @SuppressLint("MissingPermission")
     private fun startGps(){
@@ -530,6 +545,7 @@ class RunService:Service(),LocationListener {
     private fun applyPause(change: PauseChange, automatic: Boolean) {
         autoPause.reset()
         if (change == PauseChange.PAUSED) {
+            stopCadence()
             segment++
             previousPoint = null
             val run = checkNotNull(recording.run)
@@ -571,7 +587,7 @@ class RunService:Service(),LocationListener {
                 if (repo().profile.value.audio) audio.speak(explanation)
             }
         }
-        if (run.mode == RunMode.OUTDOOR) startGps()
+        if (run.mode == RunMode.OUTDOOR) startOutdoorSensors()
         getSystemService(NotificationManager::class.java).notify(71, notification())
     }
 
@@ -607,6 +623,7 @@ class RunService:Service(),LocationListener {
             )
         } ?: return
         timer?.cancel()
+        stopCadence()
         locations.removeUpdates(this)
         audio.stop()
         autoPause.reset()
@@ -690,5 +707,5 @@ class RunService:Service(),LocationListener {
         Live.beltGrade.value = null
     }
 
-    override fun onDestroy(){Live.sensorOwnership.recording(false);timer?.cancel();checkpointJob?.cancel();scope.cancel();locations.removeUpdates(this);audio.close();if(wake?.isHeld==true)wake?.release();instance=null;super.onDestroy()}
+    override fun onDestroy(){stopCadence();Live.sensorOwnership.recording(false);timer?.cancel();checkpointJob?.cancel();scope.cancel();locations.removeUpdates(this);audio.close();if(wake?.isHeld==true)wake?.release();instance=null;super.onDestroy()}
 }

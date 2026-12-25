@@ -4,17 +4,12 @@ import de.pheise.vibemarket.LibraryStatus
 import de.pheise.vibemarket.SharedSpace
 import de.pheise.vibemarket.SharedSpaceSession
 import de.pheise.vibemarket.SpaceFilter
-import de.pheise.vibemarket.SpacePage
 import de.pheise.vibemarket.SpaceRecord
+import de.pheise.vibemarket.allRecords
+import de.pheise.vibemarket.publicGroupProfile
 import io.github.kikin81.atproto.runtime.XrpcClient
 import io.github.kikin81.atproto.runtime.XrpcError
 import io.ktor.client.HttpClient
-import io.ktor.client.request.headers
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
-import io.ktor.http.ContentType
-import io.ktor.http.contentType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -22,9 +17,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import java.time.Instant
 
 internal class CommunityProtocol(private val http: HttpClient) {
-    private val spaces = SpaceTransport(http)
+    private val identities = IdentityLookup(http)
 
-    suspend fun verify(account: Account) = spaces.verify(account)
+    suspend fun verify(account: Account) = identities.verify(account)
 
     suspend fun ensureOwnSpaces(client: XrpcClient, owner: Account) {
         create(client, SpaceAddress(owner.did, SocialSchema.friendRuns), false)
@@ -68,7 +63,7 @@ internal class CommunityProtocol(private val http: HttpClient) {
     }
 
     suspend fun friendEvents(session: SharedSpaceSession, owner: Account): Snapshot<FriendEvent> {
-        val page = session.openSharedSpace(owner.did, SocialSchema.friendInbox).records(setOf(SocialSchema.friendEvent)).allPages()
+        val page = session.openSharedSpace(owner.did, SocialSchema.friendInbox).allRecords(setOf(SocialSchema.friendEvent))
         // Acting on an incomplete history could grant access after a missing removal.
         if (page.status != LibraryStatus.OK) return Snapshot(emptyList(), page.status)
         val profiles = mutableMapOf<String, Account>()
@@ -81,7 +76,7 @@ internal class CommunityProtocol(private val http: HttpClient) {
                 event !in setOf("request", "accept", "confirm", "remove")
             ) return@mapNotNull null
             val createdAt = runCatching { Instant.parse(value.optString("createdAt")) }.getOrNull() ?: return@mapNotNull null
-            FriendEvent(profiles.getOrPut(row.authorDid) { spaces.account(row.authorDid) }, id, event, createdAt)
+            FriendEvent(profiles.getOrPut(row.authorDid) { identities.account(row.authorDid) }, id, event, createdAt)
         }
         return Snapshot(events, page.status)
     }
@@ -92,96 +87,40 @@ internal class CommunityProtocol(private val http: HttpClient) {
         val authors = listOf(owner) + friends.filter { it.status == Friendship.FRIEND }.map { it.account }
         var status = if (authors.size > 100) LibraryStatus.PARTIAL else LibraryStatus.OK
         val runs = authors.take(100).flatMap { author ->
-            val page = session.openSharedSpace(author.did, SocialSchema.friendRuns).records(activities, author.did).allPages()
+            val page = session.openSharedSpace(author.did, SocialSchema.friendRuns).allRecords(activities, author.did)
             if (page.status != LibraryStatus.OK && status != LibraryStatus.DENIED) status = page.status
             page.visibleRecords.mapNotNull { it.runBy(author) }
         }
         return Snapshot(runs, status)
     }
 
-    suspend fun clubProfile(club: CommunityClub) = spaces.clubProfile(club)
-
-    suspend fun clubAccess(session: SharedSpaceSession, owner: Account, club: CommunityClub, requested: Boolean): Pair<ClubAccess, LibraryStatus> {
-        val members = session.openSharedSpace(club.did, "org.atgrp.members")
-        val membership = members.records(setOf("org.atgrp.membership"), club.did).allPages()
-        if (membership.status == LibraryStatus.UNAVAILABLE || membership.status == LibraryStatus.PARTIAL)
-            return ClubAccess.UNKNOWN to membership.status
-        if (membership.status != LibraryStatus.OK || membership.visibleRecords.none { it.rkey == owner.did }) {
-            return (if (requested) ClubAccess.PENDING else ClubAccess.VISITOR) to membership.status
+    suspend fun clubProfile(club: CommunityClub): ClubView {
+        val result = publicGroupProfile(club.did, SocialSchema.groupHost, SocialSchema.trustedOrigins)
+        val profile = result.profile
+        return ClubView(club, name = profile?.displayName ?: club.name, status = result.status,
+            joinPolicy = profile?.joinPolicy).let { view ->
+            profile?.description?.let { view.copy(description = it) } ?: view
         }
-        val confirmation = members.records(setOf("org.atgrp.confirmation"), owner.did).allPages()
-        val access = when {
-            confirmation.status != LibraryStatus.OK -> ClubAccess.UNKNOWN
-            confirmation.visibleRecords.any { it.rkey == "self" } -> ClubAccess.MEMBER
-            else -> ClubAccess.CONFIRM
-        }
-        return access to confirmation.status
-    }
-
-    suspend fun requestJoin(client: XrpcClient, club: CommunityClub): ClubAccess {
-        val reply = groupAction(client, club, "org.atgrp.requestJoin")
-        return when (reply.string("status")) {
-            "admitted" -> ClubAccess.CONFIRM
-            "pending" -> ClubAccess.PENDING
-            else -> error("Der Gruppenserver meldet einen unbekannten Beitrittsstatus.")
-        }
-    }
-
-    suspend fun confirmClub(client: XrpcClient, owner: Account, club: CommunityClub) {
-        // The account server validates this record if it has the Atmosphere Groups schema installed.
-        put(client, owner, SpaceAddress(club.did, "org.atgrp.members"), "org.atgrp.confirmation", "self",
-            obj("\$type" to text("org.atgrp.confirmation"), "createdAt" to text(Instant.now().toString())),
-            requireKnownLexicon = false)
-    }
-
-    suspend fun cancelClub(client: XrpcClient, club: CommunityClub) {
-        try {
-            groupAction(client, club, "org.atgrp.cancelJoinRequest")
-        } catch (e: XrpcError) {
-            if (!e.hasError("JoinRequestNotFound")) throw e
-        }
-    }
-
-    suspend fun leaveClub(client: XrpcClient, owner: Account, club: CommunityClub) {
-        groupAction(client, club, "org.atgrp.leaveGroup")
-        delete(client, owner, SpaceAddress(club.did, "org.atgrp.members"), "org.atgrp.confirmation", "self")
-    }
-
-    private suspend fun groupAction(client: XrpcClient, club: CommunityClub, method: String): JsonObject {
-        val endpoint = spaces.groupHost(club.did)
-        val server = XrpcClient(endpoint, http).queryJson("com.atproto.server.describeServer", obj())
-        val audience = checkNotNull(server.string("did"))
-        val serviceAuth = client.queryJson("com.atproto.server.getServiceAuth", obj("aud" to text(audience), "lxm" to text(method)))
-        val token = checkNotNull(serviceAuth.string("token"))
-        val reply = http.post("$endpoint/xrpc/$method") {
-            headers { append("Authorization", "Bearer $token") }
-            contentType(ContentType.Application.Json)
-            setBody(obj("group" to text(club.did)).toString())
-        }
-        val raw = reply.bodyAsText()
-        val result = raw.takeIf { it.isNotBlank() }?.let { Json.parseToJsonElement(it) as JsonObject } ?: obj()
-        if (reply.status.value !in 200..299) throw XrpcError(result.string("error") ?: "Unknown", null, reply.status.value)
-        return result
     }
 
     suspend fun clubRuns(session: SharedSpaceSession, club: CommunityClub): Snapshot<SharedRun> {
         val board = session.openSharedSpace(club.did, SocialSchema.clubRuns)
         val members = session.openSharedSpace(club.did, "org.atgrp.members")
-        val page = board.records(activities) {
+        val page = board.allRecords(activities) {
             val targets = members.takedowns() + board.takedowns()
             val blocked = targets.map {
                 it.removePrefix("at://").removePrefix(members.uri + "/").removePrefix(board.uri + "/")
             }.toSet()
             SpaceFilter(blocked, targets)
-        }.allPages()
+        }
         val authors = mutableMapOf<String, Account>()
         return Snapshot(page.visibleRecords.mapNotNull { row ->
-            row.runBy(authors.getOrPut(row.authorDid) { spaces.account(row.authorDid) })
+            row.runBy(authors.getOrPut(row.authorDid) { identities.account(row.authorDid) })
         }, page.status)
     }
 
     private suspend fun SharedSpace.takedowns(): Set<String> {
-        val page = records(setOf(SocialSchema.label), authorityDid).allPages()
+        val page = allRecords(setOf(SocialSchema.label), authorityDid)
         check(page.status == LibraryStatus.OK)
         return page.visibleRecords.mapNotNullTo(mutableSetOf()) { it.value.takedown() }
     }
@@ -223,13 +162,6 @@ internal class CommunityProtocol(private val http: HttpClient) {
             if (!e.hasError("RecordNotFound")) throw e
         }
     }
-}
-
-// Weekly rankings need every page. Only the final snapshot reflects removals and new labels.
-private suspend fun SpacePage.allPages(): SpacePage {
-    var page = this
-    while (page.hasMore) page = checkNotNull(page.next())
-    return page
 }
 
 internal fun org.json.JSONObject.takedown(now: Instant = Instant.now()): String? {

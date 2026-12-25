@@ -15,8 +15,8 @@ android {
         applicationId = "de.laufklar.app"
         minSdk = 34
         targetSdk = 36
-        versionCode = 22
-        versionName = "0.1.21"
+        versionCode = 27
+        versionName = "0.1.26"
         val metadata = JsonSlurper().parse(rootProject.file("community-hosting/public/oauth-client.json")) as Map<*, *>
         buildConfigField("String", "OAUTH_SCOPE", JsonOutput.toJson(metadata["scope"] as String))
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -39,7 +39,7 @@ kotlin {
     compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
 }
 dependencies {
-    implementation(files("libs/vibemarket-0.4.0.jar"))
+    implementation(files("libs/vibemarket-0.6.0.jar"))
     val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)

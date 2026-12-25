@@ -218,27 +218,42 @@ object SummaryBuilder {
         val last = finished.lastOrNull()
         val success = finished.lastOrNull { it.state == MissionState.SUCCEEDED }
         val next = when {
-            belt != null && profile != null ->
-                WorkoutPlanning(profile, (history + run).distinctBy { it.id }, run.mode,
-                    Readiness.entries.firstOrNull { it.name == run.readiness } ?: Readiness.READY,
-                    maxOf(run.ended ?: run.started, System.currentTimeMillis())).tempoAdvice
+            belt != null -> when {
+                run.readiness != Readiness.READY.name || run.coachEvents.any { it.kind == CueKind.EFFORT } ->
+                    "Gib der Erholung Vorrang und starte nächstes Mal locker."
+                run.hasTempoWork() -> "Plane als Nächstes einen lockeren Lauf."
+                run.activeSeconds >= 1800 && profile?.intensityReady == true ->
+                    "Lass vor der nächsten Tempoeinheit mindestens 48 Stunden Abstand."
+                run.distance <= 0 -> "Stell beim nächsten Start das Bandtempo ein."
+                last?.state == MissionState.NOT_MET -> "Probiere nächstes Mal drei gleichmäßige Minuten bei lockerem Tempo."
+                belt.match?.kind == BeltMatch.EXACT && belt.match.delta > 3 ->
+                    "Starte nächstes Mal etwas ruhiger und beobachte deinen Puls."
+                else -> "Halte nächstes Mal nach dem Aufwärmen Tempo und Steigung konstant."
+            }
             run.readiness != Readiness.READY.name -> "Gib der Erholung Vorrang."
             run.hasTempoWork() -> "Beim nächsten Lauf sammeln wir ruhige Ausdauer."
             last?.state == MissionState.NOT_MET -> "Beim nächsten Versuch halten wir das Tempo gleichmäßiger."
             success != null -> "Beim nächsten ruhigen Lauf knüpfen wir an diesen Rhythmus an."
             else -> NEXT_EASY
         }
+        val audio = if (belt == null) outdoorAudio(run, evaluation, finished, next, total)
+            else BeltBenchmark(run, history).goodbye(run, next)
+        return RunSummary("${run.id}:summary", run.distance, run.activeSeconds, total, evaluation.result,
+            evaluation.reason, evaluation.favorableRuns, cooldown?.dropBpm, delay,
+            cooldown?.recovery ?: RecoveryMethod.UNKNOWN, next, audio, lastRound = lastRound, cooldownComparison = cooldownComparison,
+            version = if (belt == null) 1 else 2, beltComparison = belt?.match,
+            beltReason = belt?.let { it.match?.explanation ?: it.reason }, beltTrend = belt?.trend)
+    }
+
+    private fun outdoorAudio(run: Run, evaluation: ComparisonEvaluation, finished: List<MissionAttempt>,
+                             next: String, total: Double): String {
         val distance = Metrics.spokenKm(run.distance)
         val minutes = (run.activeSeconds / 60).toInt()
         val seconds = (run.activeSeconds % 60).toInt()
         val duration = if (minutes == 0) "$seconds Sekunden" else "$minutes Minuten und $seconds Sekunden"
         val mission = if (finished.isEmpty()) "Heute ohne ausgewertete Aufgabe."
             else finished.joinToString(" ") { "${it.id.title}. ${it.state.label}." }
-        val comparison = if (belt != null) {
-            val facts = lastRound?.let { "Beim letzten gespeicherten Lauf waren es ${Metrics.spokenKm(it.distance)} Kilometer in ${(it.active / 60).toInt()} Minuten und ${(it.active % 60).toInt()} Sekunden aktiver Zeit." }
-                ?: "Dein erster Laufbandlauf ist gespeichert."
-            listOf(facts, belt.match?.spoken() ?: belt.reason.label).joinToString(" ")
-        } else evaluation.result?.let {
+        val comparison = evaluation.result?.let {
             val pace = it.paceDelta
             val hr = it.hrDelta
             val tempo = if (pace == 0) "gleich schnell" else "${abs(pace)} Sekunden pro Kilometer ${if (pace < 0) "schneller" else "langsamer"}"
@@ -248,19 +263,14 @@ object SummaryBuilder {
             val qualification = if (it.kind == ComparisonKind.FASTER_HIGHER_PULSE) " Heute war die Belastung höher." else ""
             "Gegenüber dem Lauf vom $date auf passenden Abschnitten $tempo bei $pulse.$qualification"
         } ?: "Heute fehlt ein passender Vergleich."
-        val recovery = cooldown?.dropBpm?.let {
+        val recovery = run.cooldown?.dropBpm?.let {
             if (it >= 0) "Nach dem Speichern sank dein Puls in einer Minute um $it Schläge."
             else "Nach dem Speichern stieg der Puls in einer Minute um ${-it} Schläge."
         }.orEmpty()
         val pauseSeconds = (total - run.activeSeconds).roundToInt().coerceAtLeast(0)
         val pause = if (pauseSeconds >= 15) "Dazu $pauseSeconds Sekunden Pause." else ""
-        val audio = listOf("$distance Kilometer in $duration aktiver Zeit.", pause, mission, comparison, recovery, next)
+        return listOf("$distance Kilometer in $duration aktiver Zeit.", pause, mission, comparison, recovery, next)
             .filter { it.isNotBlank() }.joinToString(" ")
-        return RunSummary("${run.id}:summary", run.distance, run.activeSeconds, total, evaluation.result,
-            evaluation.reason, evaluation.favorableRuns, cooldown?.dropBpm, delay,
-            cooldown?.recovery ?: RecoveryMethod.UNKNOWN, next, audio, lastRound = lastRound, cooldownComparison = cooldownComparison,
-            version = if (belt == null) 1 else 2, beltComparison = belt?.match,
-            beltReason = belt?.let { it.match?.explanation ?: it.reason }, beltTrend = belt?.trend)
     }
 
     fun badges(history: List<Run>): List<String> {
